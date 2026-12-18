@@ -1,0 +1,6 @@
+# ViHallu Enterprise v2.0 — AI Engine (Stage 1: CPU-only, no PyTorch CUDA / Hugging Face downloads)
+pydantic>=2.7,<3.0
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0
+httpx>=0.27,<1.0
+pytest>=8.0,<10.0

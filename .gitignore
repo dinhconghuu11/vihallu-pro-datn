@@ -1,0 +1,50 @@
+# =============================================================================
+# ViHallu Enterprise v2.0 — Root .gitignore
+# =============================================================================
+
+# Python virtual environments & bytecode / caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Local databases (Stage 1 SQLite & WAL/journal files)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Node.js / Portal / TypeScript SDK
+node_modules/
+portal/dist/
+sdks/typescript/dist/
+sdks/typescript/dist-test/
+*.tsbuildinfo
+
+# Environment & secrets (keep *.env.example templates tracked)
+.env
+.env.*
+!.env.example
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+*.tmp
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

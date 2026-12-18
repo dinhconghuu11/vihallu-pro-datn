@@ -1,0 +1,237 @@
+# =============================================================================
+# ViHallu Enterprise v2.0 — Production Docker Compose Stack
+# NOTE (Stage 1): Configuration artifact ONLY. Do NOT run `docker compose up`
+# during Stage 1 CPU development.
+# =============================================================================
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: vihallu-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - VIHALLU_DOMAIN=${VIHALLU_DOMAIN:-guardrail.vihallu.local}
+      - ACME_EMAIL=${ACME_EMAIL:-ops@vihallu.local}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../portal/dist:/srv/portal:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - edge_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/metrics >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    container_name: vihallu-api-gateway
+    restart: unless-stopped
+    command: >
+      uvicorn backend.app.main:app
+      --host 0.0.0.0
+      --port 8000
+      --workers ${API_WORKERS:-2}
+      --proxy-headers
+      --forwarded-allow-ips='*'
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-vihallu}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vihallu}
+      - REDIS_CACHE_URL=redis://redis-cache:6379/0
+      - REDIS_BROKER_URL=redis://redis-broker:6379/0
+      - ENGINE_URL=http://inference-service:8081
+      - USE_LOCAL_MOCK_ENGINE=${USE_LOCAL_MOCK_ENGINE:-false}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_ALGORITHM=${JWT_ALGORITHM:-HS256}
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - MINIO_BUCKET=${MINIO_BUCKET:-vihallu-batches}
+      - MINIO_SECURE=false
+      - SSE_HEARTBEAT_SECONDS=${SSE_HEARTBEAT_SECONDS:-15}
+      - BATCH_CHUNK_SIZE=${BATCH_CHUNK_SIZE:-256}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://guardrail.vihallu.local}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-broker:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      inference-service:
+        condition: service_healthy
+    networks:
+      - edge_net
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  inference-service:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.engine
+    container_name: vihallu-inference-service
+    restart: unless-stopped
+    environment:
+      - ENGINE_HOST=0.0.0.0
+      - ENGINE_PORT=8081
+      - MODEL_VERSION=${MODEL_VERSION:-b2-evidence-onnx-v2.0}
+      - ORT_EXECUTION_PROVIDER=${ORT_EXECUTION_PROVIDER:-CPUExecutionProvider}
+      - MODEL_DIR=/models
+    volumes:
+      - model_cache:/models:ro
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health/ready', timeout=3)\""]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  arq-worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    container_name: vihallu-arq-worker
+    restart: unless-stopped
+    command: arq backend.app.workers.batch_worker.WorkerSettings
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-vihallu}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vihallu}
+      - REDIS_CACHE_URL=redis://redis-cache:6379/0
+      - REDIS_BROKER_URL=redis://redis-broker:6379/0
+      - ENGINE_URL=http://inference-service:8081
+      - USE_LOCAL_MOCK_ENGINE=${USE_LOCAL_MOCK_ENGINE:-false}
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - MINIO_BUCKET=${MINIO_BUCKET:-vihallu-batches}
+      - MINIO_SECURE=false
+      - BATCH_CHUNK_SIZE=${BATCH_CHUNK_SIZE:-256}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-broker:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      inference-service:
+        condition: service_healthy
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import redis, os; r = redis.Redis.from_url(os.environ['REDIS_BROKER_URL']); assert r.ping()\""]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: vihallu-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-vihallu}
+      - POSTGRES_USER=${POSTGRES_USER:-vihallu}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../backend/db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vihallu} -d ${POSTGRES_DB:-vihallu}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis-cache:
+    image: redis:7-alpine
+    container_name: vihallu-redis-cache
+    restart: unless-stopped
+    command: >
+      redis-server
+      --maxmemory ${REDIS_CACHE_MAXMEMORY:-512mb}
+      --maxmemory-policy allkeys-lru
+      --save ""
+      --appendonly no
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis-broker:
+    image: redis:7-alpine
+    container_name: vihallu-redis-broker
+    restart: unless-stopped
+    command: >
+      redis-server
+      --maxmemory-policy noeviction
+      --appendonly yes
+      --appendfsync everysec
+    volumes:
+      - redis_broker_data:/data
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    container_name: vihallu-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  edge_net:
+    driver: bridge
+  core_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_broker_data:
+  minio_data:
+  model_cache:
+  caddy_data:
+  caddy_config:

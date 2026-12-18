@@ -1,0 +1,22 @@
+{
+  "name": "ViHallu Enterprise Guardrail Node (n8n)",
+  "nodes": [
+    {
+      "name": "ViHallu Verify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/v1/guardrail/verify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-API-Key", "value": "={{ $env.VIHALLU_API_KEY }}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { context: $json.context, prompt: $json.prompt, response: $json.response, policy: { preset: 'STRICT', tau_intrinsic: 0.30, tau_extrinsic: 0.40 } } }}",
+        "options": { "timeout": 3000 }
+      }
+    }
+  ]
+}

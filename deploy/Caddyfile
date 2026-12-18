@@ -1,0 +1,62 @@
+# =============================================================================
+# ViHallu Enterprise v2.0 — Caddy Reverse Proxy & Static Portal Config
+# =============================================================================
+
+{
+    email {$ACME_EMAIL:ops@vihallu.local}
+    admin 0.0.0.0:2019
+    servers {
+        metrics
+    }
+}
+
+{$VIHALLU_DOMAIN:guardrail.vihallu.local} {
+    tls {
+        protocols tls1.3
+    }
+
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    # Global max request payload limit (50 MB for batch CSV uploads)
+    request_body {
+        max_size 50MB
+    }
+
+    # SSE endpoint: disable buffering completely (flush_interval -1)
+    @batch_sse path_regexp ^/v1/batches/[^/]+/events$
+    handle @batch_sse {
+        reverse_proxy api-gateway:8000 {
+            flush_interval -1
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+            transport http {
+                read_timeout 0
+                write_timeout 0
+            }
+        }
+    }
+
+    # Versioned REST API & health endpoints
+    @api_paths path /v1/* /health/*
+    handle @api_paths {
+        reverse_proxy api-gateway:8000 {
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    # Enterprise Web Portal static bundle (/srv/portal) with SPA fallback
+    handle {
+        root * /srv/portal
+        try_files {path} /index.html
+        file_server
+    }
+}
