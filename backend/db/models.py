@@ -1,6 +1,7 @@
 """SQLAlchemy 2.0 ORM models mirroring backend/db/migrations/001_init.sql.
 
-Compatible with PostgreSQL 16 (production) and SQLite (Stage 1 CPU tests).
+Uses SQLAlchemy 2.0 native `Uuid(as_uuid=False)` so PostgreSQL 16 maps cleanly to
+native `UUID` columns while SQLite stores canonical 36-char UUID strings.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -34,6 +36,9 @@ def new_uuid_str() -> str:
     return str(uuid4())
 
 
+UUID_COL = Uuid(as_uuid=False)
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -41,7 +46,7 @@ class Base(DeclarativeBase):
 class Tenant(Base):
     __tablename__ = "tenants"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     slug: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
     plan: Mapped[str] = mapped_column(String(64), nullable=False, default="starter")
@@ -57,9 +62,9 @@ class Tenant(Base):
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -103,12 +108,12 @@ class ApiKey(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
     created_by_user_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        UUID_COL, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     key_prefix: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -140,9 +145,9 @@ class DomainPolicy(Base):
         CheckConstraint("fail_mode IN ('FAIL_OPEN', 'FAIL_CLOSED')", name="ck_domain_policies_fail_mode"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False, default="default")
     preset: Mapped[str] = mapped_column(String(32), nullable=False, default="BALANCED")
@@ -165,13 +170,13 @@ class AuditLog(Base):
         Index("idx_audit_logs_tenant_context_hash", "tenant_id", "context_hash"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    request_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    request_id: Mapped[str] = mapped_column(UUID_COL, nullable=False)
     actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(UUID_COL, nullable=True)
     context_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     scrubbed_context: Mapped[str] = mapped_column(Text, nullable=False)
     scrubbed_prompt: Mapped[str] = mapped_column(Text, nullable=False)
@@ -197,11 +202,11 @@ class BatchJob(Base):
         Index("idx_batch_jobs_tenant_status", "tenant_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    created_by_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_by_id: Mapped[str | None] = mapped_column(UUID_COL, nullable=True)
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     input_object_key: Mapped[str] = mapped_column(Text, nullable=False)
     result_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -229,9 +234,9 @@ class UsageMeter(Base):
         UniqueConstraint("tenant_id", "period_month", name="uq_usage_meters_tenant_period"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
     period_month: Mapped[str] = mapped_column(String(7), nullable=False)
     verify_calls: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
@@ -251,11 +256,11 @@ class FeedbackPool(Base):
         Index("idx_feedback_pool_tenant_context_hash", "tenant_id", "context_hash"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid_str)
+    id: Mapped[str] = mapped_column(UUID_COL, primary_key=True, default=new_uuid_str)
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID_COL, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(UUID_COL, nullable=True)
     context_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     scrubbed_context: Mapped[str] = mapped_column(Text, nullable=False)
     scrubbed_prompt: Mapped[str] = mapped_column(Text, nullable=False)

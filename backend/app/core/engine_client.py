@@ -1,11 +1,7 @@
 """Inference Engine Adapters implementing `contracts.schemas.InferenceEngineProtocol`.
 
-- `LocalMockB0Engine`: Delegates directly to `engine.src.mock_engine.MockB0Engine`
-  (real Stage 1 CPU pipeline: `ClaimSplitter`, `HybridRetriever`, `FastSymbolicExtractor`,
-  `TemperatureCalibrator`, and `aggregate_verdict`) preserving exact `char_span` on
-  unnormalized text and 5-step NFKC `context_hash`.
-- `HttpInferenceEngineClient`: Internal HTTP client calling `POST /internal/verify`
-  and `GET /health/ready` on the inference service (port 8081).
+Uses LAZY import of `engine.src.model_registry` so remote HTTP deployments never fail
+if `engine/` is separated, and completely removes all mock engines.
 """
 from __future__ import annotations
 
@@ -22,7 +18,6 @@ from contracts.schemas import (
     VerifyRequest,
     VerifyResponse,
 )
-from engine.src.mock_engine import MockB0Engine as EngineMockB0
 
 # Preset threshold table
 PRESET_THRESHOLDS: dict[PolicyPreset, tuple[float, float]] = {
@@ -47,15 +42,26 @@ def decide_verdict(probabilities: ClassProbabilities, policy: PolicyConfig) -> G
     return GuardrailVerdict.PASS
 
 
-class LocalMockB0Engine:
-    """CPU-only `MockB0Engine` adapter wiring Backend directly to `engine/`."""
+class LocalRealInferenceEngine:
+    """In-process real model adapter backed by `engine.src.model_registry.ModelRegistry`."""
 
-    def __init__(self, model_version: str = "mock-b0-cpu-v2.0") -> None:
-        self._engine = EngineMockB0(model_version=model_version)
+    def __init__(self, registry: Any | None = None) -> None:
+        from engine.src.model_registry import ModelRegistry, RealInferenceEngine
+
+        self.registry = registry or ModelRegistry()
+        self._engine = RealInferenceEngine(registry=self.registry)
         self.model_version = self._engine.model_version
 
     def verify(self, request: VerifyRequest) -> VerifyResponse:
         return self._engine.verify(request)
+
+    def verify_detailed(
+        self,
+        request: VerifyRequest,
+        *,
+        model_id: str | None = None,
+    ) -> tuple[VerifyResponse, dict[str, Any]]:
+        return self.registry.verify_detailed(request, model_id=model_id)
 
     def health_check(self) -> dict[str, Any]:
         return self._engine.health_check()
@@ -69,7 +75,7 @@ class HttpInferenceEngineClient:
         base_url: str = "http://127.0.0.1:8081",
         *,
         timeout_seconds: float = 15.0,
-        model_version: str = "b2-evidence-onnx-v2.0",
+        model_version: str = "b0_tfidf_svm",
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
@@ -102,10 +108,13 @@ class HttpInferenceEngineClient:
 
 def create_inference_engine(
     *,
-    use_local_mock: bool,
-    engine_url: str,
+    use_local_engine: bool = True,
+    use_local_mock: bool | None = None,
+    engine_url: str = "http://127.0.0.1:8081",
     timeout_seconds: float = 15.0,
 ) -> InferenceEngineProtocol:
-    if use_local_mock:
-        return LocalMockB0Engine()
+    # Backward-compatible arg alias (`use_local_mock` mapped to `use_local_engine`)
+    local_flag = use_local_engine if use_local_mock is None else use_local_mock
+    if local_flag:
+        return LocalRealInferenceEngine()
     return HttpInferenceEngineClient(base_url=engine_url, timeout_seconds=timeout_seconds)

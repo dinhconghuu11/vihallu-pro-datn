@@ -1,0 +1,104 @@
+{
+  "generated_at": "2026-12-21T08:44:01.865072+00:00",
+  "source_file": "data\\raw\\vihallu-train.csv",
+  "seed": 42,
+  "dataset_summary": {
+    "total_rows": 7000,
+    "unique_passages": 3865,
+    "avg_samples_per_passage": 1.811,
+    "class_distribution": {
+      "counts": {
+        "no": 2245,
+        "intrinsic": 2448,
+        "extrinsic": 2307
+      },
+      "ratios": {
+        "no": 0.3207,
+        "intrinsic": 0.3497,
+        "extrinsic": 0.3296
+      }
+    }
+  },
+  "P0_random_stratified_85_15": {
+    "train_rows": 5950,
+    "val_rows": 1050,
+    "train_unique_passages": 3580,
+    "val_unique_passages": 946,
+    "overlap_passages": 661,
+    "val_rows_with_seen_passage": 724,
+    "val_passage_leakage_rate": 0.6895,
+    "train_distribution": {
+      "counts": {
+        "no": 1908,
+        "intrinsic": 2081,
+        "extrinsic": 1961
+      },
+      "ratios": {
+        "no": 0.3207,
+        "intrinsic": 0.3497,
+        "extrinsic": 0.3296
+      }
+    },
+    "val_distribution": {
+      "counts": {
+        "no": 337,
+        "intrinsic": 367,
+        "extrinsic": 346
+      },
+      "ratios": {
+        "no": 0.321,
+        "intrinsic": 0.3495,
+        "extrinsic": 0.3295
+      }
+    }
+  },
+  "P1_passage_disjoint_70_15_15": {
+    "train_rows": 4900,
+    "dev_rows": 1050,
+    "test_rows": 1050,
+    "train_unique_passages": 2704,
+    "dev_unique_passages": 581,
+    "test_unique_passages": 580,
+    "overlap_train_dev": 0,
+    "overlap_train_test": 0,
+    "overlap_dev_test": 0,
+    "overlap_total": 0,
+    "zero_overlap_verified": true,
+    "train_distribution": {
+      "counts": {
+        "no": 1572,
+        "intrinsic": 1714,
+        "extrinsic": 1614
+      },
+      "ratios": {
+        "no": 0.3208,
+        "intrinsic": 0.3498,
+        "extrinsic": 0.3294
+      }
+    },
+    "dev_distribution": {
+      "counts": {
+        "no": 337,
+        "intrinsic": 367,
+        "extrinsic": 346
+      },
+      "ratios": {
+        "no": 0.321,
+        "intrinsic": 0.3495,
+        "extrinsic": 0.3295
+      }
+    },
+    "test_distribution": {
+      "counts": {
+        "no": 336,
+        "intrinsic": 367,
+        "extrinsic": 347
+      },
+      "ratios": {
+        "no": 0.32,
+        "intrinsic": 0.3495,
+        "extrinsic": 0.3305
+      }
+    }
+  }
+}

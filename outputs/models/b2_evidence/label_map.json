@@ -1,0 +1,17 @@
+{
+  "labels": [
+    "no",
+    "intrinsic",
+    "extrinsic"
+  ],
+  "label2id": {
+    "no": 0,
+    "intrinsic": 1,
+    "extrinsic": 2
+  },
+  "id2label": {
+    "0": "no",
+    "1": "intrinsic",
+    "2": "extrinsic"
+  }
+}

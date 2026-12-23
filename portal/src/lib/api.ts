@@ -1,7 +1,5 @@
 import type {
   ApiKeyItem,
-  BatchJobResponse,
-  BatchProgressEvent,
   BatchRowAuditItem,
   CreateApiKeyRequest,
   CreateApiKeyResponse,
@@ -11,44 +9,157 @@ import type {
   GuardrailVerdict,
   HallucinationLabel,
   PolicyConfig,
-  TenantQuotaUsage,
-  VerifyRequest,
   VerifyResponse,
 } from '../types/contracts'
 import type { components } from '../types/openapi.generated'
-import { INITIAL_QUOTA_USAGE } from '../mocks/data'
-import { parseCsvMatrix } from './csv'
-
-export const USE_MOCK = (import.meta.env.VITE_USE_MOCK ?? 'true').toLowerCase() !== 'false'
-
-export const API_BASE_URL = USE_MOCK
-  ? ''
-  : (import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
-
-const DEFAULT_API_KEY =
-  import.meta.env.VITE_DEFAULT_API_KEY ?? 'vh_live_demo_enterprise_2026'
 
 type OpenApiPolicyResponse = components['schemas']['DomainPolicyResponse']
 type OpenApiPolicyUpsert = components['schemas']['DomainPolicyUpsertRequest']
 type OpenApiKeyResponse = components['schemas']['ApiKeyResponse']
 type OpenApiKeyCreateResponse = components['schemas']['ApiKeyCreateResponse']
 
-function buildHeaders(extra?: HeadersInit): Headers {
-  const headers = new Headers(extra)
-  if (!headers.has('X-API-Key')) {
-    headers.set('X-API-Key', DEFAULT_API_KEY)
+export interface EvidenceSignalsPayload {
+  contradiction_score: number
+  entailment_score: number
+  neutral_score: number
+  semantic_similarity: number
+  unigram_coverage: number
+  novel_token_ratio: number
+  new_entities: string[]
+  symbolic_signals: {
+    numeric_mismatch: boolean
+    date_mismatch: boolean
+    currency_mismatch: boolean
+    negation_flip: boolean
+    unmatched_entities: string[]
   }
-  return headers
+}
+
+export interface PredictResponse extends VerifyResponse {
+  label: HallucinationLabel
+  model_id: string
+  evidence_signals: EvidenceSignalsPayload
+}
+
+export interface RandomSampleResponse {
+  id: string
+  context: string
+  prompt: string
+  response: string
+  ground_truth_label: HallucinationLabel
+  source: string
+}
+
+export interface EvalMetricBlock {
+  n_samples: number
+  macro_f1: number
+  accuracy: number
+  per_class_f1: {
+    no: number
+    intrinsic: number
+    extrinsic: number
+  }
+  confusion_matrix: number[][]
+  ece?: number
+}
+
+export interface ModelCatalogItem {
+  model_id: string
+  display_name: string
+  stage: string
+  status: 'ready' | 'pending_training' | string
+  loaded_in_memory?: boolean
+  is_default?: boolean
+  device?: string
+  latency_ms: number | null
+  model_size_mb: number | null
+  p0_val: EvalMetricBlock | null
+  p1_dev: EvalMetricBlock | null
+  p1_test: EvalMetricBlock | null
+  notes?: string
+}
+
+export interface AblationStageItem {
+  stage: string
+  num_features: number
+  p1_dev: EvalMetricBlock
+  p1_test: EvalMetricBlock
+}
+
+export interface TemperatureScalingSummary {
+  temperature: number
+  dev_ece_before: number
+  dev_ece_after: number
+  test_ece_before: number
+  test_ece_after: number
+}
+
+export interface ModelCatalogResponse {
+  project?: string
+  updated_at?: string
+  active_default_model: string | null
+  available_model_ids: string[]
+  models: ModelCatalogItem[]
+  ablation_report?: {
+    stages: AblationStageItem[]
+    calibrated_p1_test?: EvalMetricBlock
+  }
+  temperature_scaling?: TemperatureScalingSummary
+}
+
+export interface BatchEvaluateResponse {
+  batch_id: string
+  filename: string
+  status: string
+  model_id: string
+  policy: PolicyConfig
+  latency_ms: number
+  avg_row_latency_ms: number
+  download_url: string
+  metrics: {
+    total_rows: number
+    processed_rows: number
+    pass_count: number
+    warn_extrinsic_count: number
+    block_intrinsic_count: number
+    macro_f1: number | null
+    accuracy: number | null
+    per_class_f1: { no: number; intrinsic: number; extrinsic: number } | null
+    ece: number | null
+    confusion_matrix: number[][] | null
+  }
+  rows: Array<
+    BatchRowAuditItem & {
+      id: string
+      context_hash: string
+    }
+  >
+  created_at: string
+}
+
+export interface WorkspaceUsageSummary {
+  tenant_name: string
+  plan_tier: string
+  period_month: string
+  rate_limit_rps: number
+  monthly_quota_calls: number
+  verify_calls: number
+  batch_rows_processed: number
+  blocked_calls: number
+  warned_calls: number
+  avg_latency_ms: number
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = buildHeaders(init?.headers)
+  const headers = new Headers(init?.headers)
   if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  const res = await fetch(path, {
     ...init,
+    method,
     headers,
   })
 
@@ -58,7 +169,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       const errBody = (await res.json()) as { detail?: string }
       if (errBody.detail) detail = errBody.detail
     } catch {
-      // ignore parse failure
+      // ignore non-JSON body
     }
     throw new Error(detail)
   }
@@ -70,156 +181,64 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
-export async function verifyGuardrail(payload: VerifyRequest): Promise<VerifyResponse> {
-  return requestJson<VerifyResponse>('/v1/guardrail/verify', {
+export async function predictSingle(payload: {
+  context: string
+  prompt: string
+  response: string
+  model_id?: string | null
+  policy: PolicyConfig
+}): Promise<PredictResponse> {
+  return requestJson<PredictResponse>('/api/predict', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      context: payload.context,
+      prompt: payload.prompt,
+      response: payload.response,
+      model_id: payload.model_id ?? undefined,
+      policy: payload.policy,
+      options: {
+        return_evidence_spans: true,
+        return_rewrite_hint: true,
+        mask_pii_in_log: true,
+        bypass_cache: false,
+      },
+    }),
   })
 }
 
-export async function listBatches(): Promise<BatchJobResponse[]> {
-  const data = await requestJson<BatchJobResponse[] | { items: BatchJobResponse[] }>(
-    '/v1/batches',
-  )
-  return Array.isArray(data) ? data : data.items
-}
-
-export async function createBatchJob(params: {
-  filename: string
-  csvContent: string
+export async function evaluateBatchCsv(params: {
+  file: File
+  modelId?: string | null
   policy: PolicyConfig
-  modelVersion?: string
-}): Promise<BatchJobResponse> {
-  // Khớp 100% Body_create_batch_job_v1_batches_post trong contracts/openapi.json
+}): Promise<BatchEvaluateResponse> {
   const form = new FormData()
-  const blob = new Blob([params.csvContent], { type: 'text/csv;charset=utf-8' })
-  form.append('file', blob, params.filename)
-  form.append('model_version', params.modelVersion ?? 'b2-evidence-onnx-v2.0')
+  form.append('file', params.file, params.file.name)
+  if (params.modelId) {
+    form.append('model_id', params.modelId)
+  }
   form.append('preset', params.policy.preset)
   form.append('tau_intrinsic', String(params.policy.tau_intrinsic))
   form.append('tau_extrinsic', String(params.policy.tau_extrinsic))
 
-  return requestJson<BatchJobResponse>('/v1/batches', {
+  return requestJson<BatchEvaluateResponse>('/api/evaluate', {
     method: 'POST',
     body: form,
   })
 }
 
-export async function getBatchDetail(batchId: string): Promise<BatchJobResponse> {
-  return requestJson<BatchJobResponse>(`/v1/batches/${batchId}`)
+export async function getModelsCatalog(): Promise<ModelCatalogResponse> {
+  return requestJson<ModelCatalogResponse>('/api/models')
 }
 
-/**
- * Tải chi tiết từng dòng batch từ `/v1/batches/{batch_id}/result` (CSV)
- * và parse ngay tại trình duyệt — hoạt động đồng nhất cả với MSW Mock lẫn FastAPI thật.
- */
-export async function getBatchRows(batchId: string): Promise<BatchRowAuditItem[]> {
-  const res = await fetch(`${API_BASE_URL}/v1/batches/${batchId}/result`, {
-    headers: buildHeaders(),
-  })
-  if (!res.ok) {
-    return []
-  }
-  const csvText = await res.text()
-  const matrix = parseCsvMatrix(csvText)
-  if (matrix.length < 2) return []
-
-  const headers = matrix[0].map((h) => h.trim().toLowerCase())
-  const col = (name: string) => headers.indexOf(name)
-
-  return matrix.slice(1).map((cells, idx) => {
-    const get = (name: string) => {
-      const i = col(name)
-      return i >= 0 ? (cells[i] ?? '').trim() : ''
-    }
-    const rawGt = get('label') || get('ground_truth_label')
-    const rawPred = (get('predicted_label') || get('overall_label') || 'NO').toUpperCase()
-    const rawVerdict = (get('verdict') || 'PASS').toUpperCase()
-    const probNo = parseFloat(get('prob_no')) || 0
-    const probInt = parseFloat(get('prob_intrinsic')) || 0
-    const probExt = parseFloat(get('prob_extrinsic')) || 0
-
-    return {
-      row_index: parseInt(get('row_index'), 10) || idx + 1,
-      request_id: get('request_id') || crypto.randomUUID(),
-      context: get('context'),
-      prompt: get('prompt'),
-      response: get('response'),
-      ground_truth_label: rawGt ? (rawGt.toUpperCase() as HallucinationLabel) : null,
-      predicted_label: rawPred as HallucinationLabel,
-      verdict: rawVerdict as GuardrailVerdict,
-      confidence: parseFloat(get('confidence')) || Math.max(probNo, probInt, probExt),
-      probabilities: { no: probNo, intrinsic: probInt, extrinsic: probExt },
-      latency_ms: parseFloat(get('latency_ms')) || 0,
-    }
-  })
-}
-
-/**
- * Đọc luồng SSE `/v1/batches/{id}/events` qua Fetch ReadableStream
- * để đính kèm được header `X-API-Key` và hoạt động đồng nhất cả với MSW lẫn FastAPI thật.
- */
-export function subscribeBatchEvents(
-  batchId: string,
-  callbacks: {
-    onEvent: (event: BatchProgressEvent) => void
-    onError?: (error: Error) => void
-    onClose?: () => void
-  },
-): () => void {
-  const controller = new AbortController()
-
-  void (async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/v1/batches/${batchId}/events`, {
-        method: 'GET',
-        headers: buildHeaders({ Accept: 'text/event-stream' }),
-        signal: controller.signal,
-      })
-
-      if (!response.ok || !response.body) {
-        throw new Error(`Không thể kết nối luồng SSE (HTTP ${response.status})`)
-      }
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const frames = buffer.split('\n\n')
-        buffer = frames.pop() ?? ''
-
-        for (const frame of frames) {
-          const dataLines = frame
-            .split('\n')
-            .filter((line) => line.startsWith('data:'))
-            .map((line) => line.slice(5).trim())
-          if (dataLines.length === 0) continue
-          try {
-            const parsed = JSON.parse(dataLines.join('\n')) as BatchProgressEvent
-            callbacks.onEvent(parsed)
-          } catch {
-            // Bỏ qua frame giữ kết nối không phải JSON
-          }
-        }
-      }
-
-      callbacks.onClose?.()
-    } catch (err) {
-      if ((err as Error).name === 'AbortError') return
-      callbacks.onError?.(err instanceof Error ? err : new Error(String(err)))
-    }
-  })()
-
-  return () => controller.abort()
+export async function getRandomViHalluSample(
+  label?: 'no' | 'intrinsic' | 'extrinsic',
+): Promise<RandomSampleResponse> {
+  const qs = label ? `?label=${encodeURIComponent(label)}` : ''
+  return requestJson<RandomSampleResponse>(`/api/samples/random${qs}`)
 }
 
 export async function submitFeedback(payload: FeedbackRequest): Promise<FeedbackResponse> {
-  return requestJson<FeedbackResponse>('/v1/feedback', {
+  return requestJson<FeedbackResponse>('/api/feedback', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
@@ -242,21 +261,18 @@ function mapOpenApiPolicy(item: OpenApiPolicyResponse): DomainPolicySetting {
 }
 
 export async function getDomainPolicy(): Promise<DomainPolicySetting> {
-  const data = await requestJson<DomainPolicySetting | OpenApiPolicyResponse[]>('/v1/policies')
-  if (Array.isArray(data)) {
-    const primary = data.find((p) => p.is_default) ?? data[0]
-    if (primary) return mapOpenApiPolicy(primary)
-    return {
-      tenant_id: 'default',
-      domain_name: 'Chính sách mặc định',
-      policy: { preset: 'BALANCED', tau_intrinsic: 0.45, tau_extrinsic: 0.55 },
-      fail_mode: 'FAIL_CLOSED',
-      mask_pii_in_log: true,
-      cache_ttl_seconds: 900,
-      updated_at: new Date().toISOString(),
-    }
+  const data = await requestJson<OpenApiPolicyResponse[]>('/api/policies')
+  const primary = data.find((p) => p.is_default) ?? data[0]
+  if (primary) return mapOpenApiPolicy(primary)
+  return {
+    tenant_id: 'default',
+    domain_name: 'Chính sách kiểm chứng mặc định',
+    policy: { preset: 'BALANCED', tau_intrinsic: 0.45, tau_extrinsic: 0.55 },
+    fail_mode: 'FAIL_CLOSED',
+    mask_pii_in_log: true,
+    cache_ttl_seconds: 900,
+    updated_at: new Date().toISOString(),
   }
-  return data
 }
 
 export async function updateDomainPolicy(
@@ -271,17 +287,14 @@ export async function updateDomainPolicy(
     is_default: true,
     description: payload.domain_name ?? null,
   }
-  const data = await requestJson<DomainPolicySetting | OpenApiPolicyResponse>('/v1/policies', {
+  const data = await requestJson<OpenApiPolicyResponse>('/api/policies', {
     method: 'PUT',
     body: JSON.stringify(body),
   })
-  if ('policy_id' in data) {
-    return {
-      ...mapOpenApiPolicy(data),
-      mask_pii_in_log: payload.mask_pii_in_log ?? true,
-    }
+  return {
+    ...mapOpenApiPolicy(data),
+    mask_pii_in_log: payload.mask_pii_in_log ?? true,
   }
-  return data
 }
 
 function mapOpenApiKey(item: OpenApiKeyResponse): ApiKeyItem {
@@ -302,50 +315,46 @@ function mapOpenApiKey(item: OpenApiKeyResponse): ApiKeyItem {
   }
 }
 
-export async function getApiKeysAndQuota(): Promise<{
+export async function getApiKeysAndUsage(): Promise<{
   items: ApiKeyItem[]
-  quota: TenantQuotaUsage
+  usage: WorkspaceUsageSummary
 }> {
-  const data = await requestJson<
-    OpenApiKeyResponse[] | { items: ApiKeyItem[]; quota: TenantQuotaUsage }
-  >('/v1/api-keys')
-
-  if (Array.isArray(data)) {
-    return {
-      items: data.map(mapOpenApiKey),
-      quota: INITIAL_QUOTA_USAGE,
-    }
+  const data = await requestJson<{
+    items: OpenApiKeyResponse[]
+    usage: WorkspaceUsageSummary
+  }>('/api/api-keys')
+  return {
+    items: data.items.map(mapOpenApiKey),
+    usage: data.usage,
   }
-  return data
 }
 
 export async function createApiKey(
   payload: CreateApiKeyRequest,
 ): Promise<CreateApiKeyResponse> {
-  const data = await requestJson<CreateApiKeyResponse | OpenApiKeyCreateResponse>(
-    '/v1/api-keys',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        name: payload.name,
-        scopes: payload.scopes ?? ['verify', 'batches', 'feedback'],
-        environment: payload.environment,
-      }),
-    },
-  )
-
-  if ('api_key' in data) {
-    return {
-      key: mapOpenApiKey(data),
-      plaintext_key: data.api_key,
-    }
+  const data = await requestJson<OpenApiKeyCreateResponse>('/api/api-keys', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: payload.name,
+      scopes: payload.scopes ?? [
+        'guardrail:verify',
+        'batches:read',
+        'batches:write',
+        'feedback:write',
+        'policies:read',
+      ],
+    }),
+  })
+  return {
+    key: mapOpenApiKey(data),
+    plaintext_key: data.api_key,
   }
-  return data
 }
 
-export async function revokeApiKey(keyId: string): Promise<ApiKeyItem | null> {
-  const data = await requestJson<ApiKeyItem | undefined>(`/v1/api-keys/${keyId}`, {
+export async function revokeApiKey(keyId: string): Promise<void> {
+  await requestJson<void>(`/api/api-keys/${keyId}`, {
     method: 'DELETE',
   })
-  return data ?? null
 }
+
+export type { GuardrailVerdict }

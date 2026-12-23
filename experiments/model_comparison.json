@@ -1,0 +1,293 @@
+{
+  "project": "ViHallu Enterprise v2.0 — ĐATN Hallucination Detection",
+  "updated_at": "2026-12-21T11:02:43.437525+00:00",
+  "protocols": {
+    "P0": "Random Stratified 85/15 (seed=42, benchmark DSC_2025)",
+    "P1": "Passage-Disjoint 70/15/15 (seed=42, context_hash overlap == 0)"
+  },
+  "models": [
+    {
+      "model_id": "b0_tfidf_svm",
+      "display_name": "B0 — TF-IDF (Word 1-2 + Char 3-5) + Calibrated LinearSVC",
+      "stage": "B0",
+      "status": "ready",
+      "device": "cpu",
+      "latency_ms": 6.976,
+      "model_size_mb": 11.388,
+      "p0_val": {
+        "n_samples": 1050,
+        "macro_f1": 0.4644,
+        "accuracy": 0.4657,
+        "per_class_f1": {
+          "no": 0.4341,
+          "intrinsic": 0.4725,
+          "extrinsic": 0.4867
+        },
+        "confusion_matrix": [
+          [
+            135,
+            124,
+            78
+          ],
+          [
+            89,
+            189,
+            89
+          ],
+          [
+            61,
+            120,
+            165
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0511
+      },
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.4601,
+        "accuracy": 0.461,
+        "per_class_f1": {
+          "no": 0.4368,
+          "intrinsic": 0.4436,
+          "extrinsic": 0.5
+        },
+        "confusion_matrix": [
+          [
+            133,
+            121,
+            83
+          ],
+          [
+            85,
+            171,
+            111
+          ],
+          [
+            54,
+            112,
+            180
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0459
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.4464,
+        "accuracy": 0.4486,
+        "per_class_f1": {
+          "no": 0.4225,
+          "intrinsic": 0.4316,
+          "extrinsic": 0.485
+        },
+        "confusion_matrix": [
+          [
+            124,
+            111,
+            101
+          ],
+          [
+            73,
+            161,
+            133
+          ],
+          [
+            54,
+            107,
+            186
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.03
+      },
+      "notes": "Baseline nhẹ CPU, xác suất chuẩn hóa bằng Platt/Sigmoid Calibration.",
+      "checkpoint_path": "outputs/models/b0_tfidf_svm/model.joblib",
+      "trained_at": "2026-12-21T08:46:09.652109+00:00"
+    },
+    {
+      "model_id": "b1_phobert",
+      "display_name": "B1 — PhoBERT-base-v2 (Smart Truncation 256)",
+      "stage": "B1",
+      "status": "pending_training",
+      "device": "cuda_colab_t4",
+      "latency_ms": null,
+      "model_size_mb": null,
+      "p0_val": null,
+      "p1_dev": null,
+      "p1_test": null,
+      "notes": "Chạy trên Google Colab T4 bằng notebooks/train_b1_b2_colab.ipynb; đặt checkpoint vào outputs/models/b1_phobert/."
+    },
+    {
+      "model_id": "b1_xlmr",
+      "display_name": "B1 — XLM-RoBERTa-base (Smart Truncation 512)",
+      "stage": "B1",
+      "status": "ready",
+      "device": "cuda",
+      "latency_ms": 11.084,
+      "model_size_mb": 1076.996,
+      "p0_val": null,
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.76,
+        "accuracy": 0.7581,
+        "per_class_f1": {
+          "no": 0.7953,
+          "intrinsic": 0.7024,
+          "extrinsic": 0.7822
+        },
+        "confusion_matrix": [
+          [
+            270,
+            55,
+            12
+          ],
+          [
+            52,
+            262,
+            53
+          ],
+          [
+            20,
+            62,
+            264
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0777
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.7574,
+        "accuracy": 0.7552,
+        "per_class_f1": {
+          "no": 0.8018,
+          "intrinsic": 0.7126,
+          "extrinsic": 0.7579
+        },
+        "confusion_matrix": [
+          [
+            267,
+            59,
+            10
+          ],
+          [
+            37,
+            274,
+            56
+          ],
+          [
+            26,
+            69,
+            252
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0847
+      },
+      "notes": "Chạy trên Google Colab T4 bằng notebooks/train_b1_b2_colab.ipynb; đặt checkpoint vào outputs/models/b1_xlmr/.",
+      "checkpoint_path": "outputs/models/b1_xlmr/best",
+      "trained_at": "2026-12-21T10:17:20.223484+00:00"
+    },
+    {
+      "model_id": "b2_evidence",
+      "display_name": "B2 — Evidence-Aware Fusion (B1 + Similarity + NLI + Symbolic + Temperature Scaling)",
+      "stage": "B2",
+      "status": "ready",
+      "device": "cuda",
+      "latency_ms": 0.017,
+      "model_size_mb": 1.083,
+      "p0_val": null,
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.7758,
+        "accuracy": 0.7752,
+        "per_class_f1": {
+          "no": 0.8329,
+          "intrinsic": 0.7235,
+          "extrinsic": 0.771
+        },
+        "confusion_matrix": [
+          [
+            289,
+            33,
+            15
+          ],
+          [
+            45,
+            259,
+            63
+          ],
+          [
+            23,
+            57,
+            266
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0264
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.7906,
+        "accuracy": 0.7895,
+        "per_class_f1": {
+          "no": 0.8496,
+          "intrinsic": 0.7544,
+          "extrinsic": 0.7679
+        },
+        "confusion_matrix": [
+          [
+            288,
+            34,
+            14
+          ],
+          [
+            28,
+            278,
+            61
+          ],
+          [
+            26,
+            58,
+            263
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0303
+      },
+      "notes": "Chạy sau khi có OOF probabilities của B1 trên Colab; lưu checkpoint vào outputs/models/b2_evidence/.",
+      "checkpoint_path": "outputs/models/b2_evidence/model.joblib",
+      "trained_at": "2026-12-21T11:02:43.434522+00:00",
+      "temperature": 1.7232
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+# =============================================================================
+# ViHallu Enterprise v2.0 / VeriGround — Python Dependencies (app/ + scripts/)
+# =============================================================================
+
+# Web API & Server (app/)
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+pydantic>=2.7.0,<3.0.0
+python-multipart>=0.0.9
+
+# Document Extraction (app/server.py)
+pypdf>=4.2.0
+python-docx>=1.1.0
+
+# Core Scientific, ML & Calibration (app/ + scripts/)
+numpy>=1.26.0
+scipy>=1.11.0
+pandas>=2.1.0
+scikit-learn>=1.4.0
+joblib>=1.3.0
+lightgbm>=4.3.0
+
+# Transformer Inference & Training (app/ + scripts/ + src/)
+torch>=2.2.0
+transformers>=4.41.0
+safetensors>=0.4.3
+sentencepiece>=0.2.0
+protobuf>=4.25.0
+accelerate>=0.30.0
+sentence-transformers>=3.0.0
+tiktoken>=0.7.0
+pyvi>=0.1.1
+
+# Thesis Figures & Reporting (scripts/generate_thesis_figures.py)
+matplotlib>=3.8.0

@@ -1,4 +1,4 @@
-"""Shared CPU test fixtures for ViHallu Enterprise v2.0 Backend tests."""
+"""Shared CPU test fixtures for ViHallu Enterprise v2.0 Backend tests (Real ModelRegistry)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,18 +10,22 @@ from fastapi.testclient import TestClient
 
 from backend.app.core.auth import ALL_SCOPES, create_access_token, generate_api_key
 from backend.app.core.config import Settings
-from backend.app.core.engine_client import LocalMockB0Engine
+from backend.app.core.engine_client import LocalRealInferenceEngine
 from backend.app.dependencies import AppContainer, build_container
 from backend.app.main import create_app
 from backend.db.models import ApiKey, DomainPolicy, Tenant, User
 from contracts.schemas import VerifyRequest, VerifyResponse
+from engine.src.model_registry import ModelRegistry
+
+# Load real B0 checkpoint ONCE across the entire pytest session for fast CPU tests
+_SHARED_REGISTRY = ModelRegistry()
 
 
-class RecordingMockEngine(LocalMockB0Engine):
-    """Spy wrapper around LocalMockB0Engine recording raw inference requests."""
+class RecordingRealEngine(LocalRealInferenceEngine):
+    """Spy wrapper around real ModelRegistry engine recording raw inference requests."""
 
     def __init__(self) -> None:
-        super().__init__(model_version="mock-b0-cpu-test-v2.0")
+        super().__init__(registry=_SHARED_REGISTRY)
         self.received_requests: list[VerifyRequest] = []
 
     def verify(self, request: VerifyRequest) -> VerifyResponse:
@@ -46,7 +50,7 @@ class TestEnv:
 
     client: TestClient
     container: AppContainer
-    engine: RecordingMockEngine
+    engine: RecordingRealEngine
     tenant_a: SeededTenant
     tenant_b: SeededTenant
 
@@ -142,7 +146,7 @@ def env() -> Any:
         sse_heartbeat_seconds=0.15,
         batch_chunk_size=256,
     )
-    engine = RecordingMockEngine()
+    engine = RecordingRealEngine()
     container = build_container(
         settings=settings,
         engine=engine,
@@ -150,15 +154,15 @@ def env() -> Any:
     )
     tenant_a = _seed_tenant(
         container,
-        name="Alpha Bank",
-        slug="alpha-bank",
-        email="admin@alpha.vn",
+        name="Workspace Tenant A",
+        slug="workspace-tenant-a",
+        email="admin@tenant-a.local",
     )
     tenant_b = _seed_tenant(
         container,
-        name="Beta Commerce",
-        slug="beta-commerce",
-        email="admin@beta.vn",
+        name="Workspace Tenant B",
+        slug="workspace-tenant-b",
+        email="admin@tenant-b.local",
     )
     app = create_app(settings=settings, container=container)
     with TestClient(app) as client:

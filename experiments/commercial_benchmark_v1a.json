@@ -1,0 +1,119 @@
+{
+  "version": "v1a_longdoc_nli_guardrail",
+  "model_id": "b2_evidence",
+  "nli_override_contradiction_threshold": 0.94,
+  "nli_override_entailment_max": 0.12,
+  "p1_test": {
+    "n": 1050,
+    "macro_f1": 0.7889,
+    "accuracy": 0.7876,
+    "f1_per_label": {
+      "no": 0.8356,
+      "intrinsic": 0.765,
+      "extrinsic": 0.766
+    },
+    "missed_hallucination_count": 50,
+    "missed_hallucination_rate": 0.07,
+    "false_alarm_count": 59,
+    "false_alarm_rate": 0.1756,
+    "baseline_macro_f1": 0.7906,
+    "delta_vs_baseline": -0.0017,
+    "override_counts": {
+      "long_doc": 208,
+      "semantic": 5,
+      "numeric": 4
+    },
+    "total_eval_sec": 115.96
+  },
+  "business_stress_test": {
+    "n": 48,
+    "macro_f1": 1.0,
+    "accuracy": 1.0,
+    "f1_per_label": {
+      "no": 1.0,
+      "intrinsic": 1.0,
+      "extrinsic": 1.0
+    },
+    "missed_hallucination_count": 0,
+    "missed_hallucination_rate": 0.0,
+    "false_alarm_count": 0,
+    "false_alarm_rate": 0.0,
+    "latency_ms": {
+      "p50": 116.93,
+      "p95": 136.9,
+      "mean": 119.29
+    },
+    "accuracy_by_case_type": {
+      "bia_them_dieu_khoan": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "doi_nghia_khong_so": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "doi_so": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "trung_thuc": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      }
+    },
+    "accuracy_by_group": {
+      "bia_them_dieu_khoan": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "doi_nghia_khong_so": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "doi_so": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "long_doc_gt350": {
+        "correct": 16,
+        "total": 16,
+        "accuracy": 1.0
+      },
+      "trung_thuc": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      }
+    },
+    "accuracy_by_domain": {
+      "CSKH/Bảo hành": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "Kỹ thuật": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "Pháp lý": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      },
+      "Tài chính": {
+        "correct": 12,
+        "total": 12,
+        "accuracy": 1.0
+      }
+    },
+    "failed_samples": []
+  }
+}

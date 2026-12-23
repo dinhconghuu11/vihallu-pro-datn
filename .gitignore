@@ -1,5 +1,5 @@
 # =============================================================================
-# ViHallu Enterprise v2.0 — Root .gitignore
+# ViHallu Enterprise v2.0 / VeriGround — GitHub Standard .gitignore
 # =============================================================================
 
 # Python virtual environments & bytecode / caches
@@ -7,6 +7,9 @@
 venv/
 env/
 __pycache__/
+*.pyc
+*.pyo
+*.pyd
 *.py[cod]
 *$py.class
 .pytest_cache/
@@ -18,7 +21,25 @@ htmlcov/
 dist/
 build/
 
-# Local databases (Stage 1 SQLite & WAL/journal files)
+# IDE & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+*.tmp
+
+# Environment & secrets (keep *.env.example templates tracked)
+.env
+.env.*
+!.env.example
+
+# Local SQLite databases (keep data/settings.json, data/splits/, data/external_vietps/)
+data/app.db
+data/app.db-*
 *.db
 *.db-journal
 *.db-wal
@@ -26,25 +47,15 @@ build/
 *.sqlite
 *.sqlite3
 
-# Node.js / Portal / TypeScript SDK
+# Archives & bundles
+*.zip
+
+# Intermediate Hugging Face Trainer checkpoints (keep outputs/models/*/best & final artifacts)
+outputs/**/checkpoint-*
+
+# Node.js / Portal / TypeScript SDK build artifacts
 node_modules/
 portal/dist/
 sdks/typescript/dist/
 sdks/typescript/dist-test/
 *.tsbuildinfo
-
-# Environment & secrets (keep *.env.example templates tracked)
-.env
-.env.*
-!.env.example
-
-# Logs & temporary files
-*.log
-npm-debug.log*
-*.tmp
-
-# OS & editor artifacts
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/

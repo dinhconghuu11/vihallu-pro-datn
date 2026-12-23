@@ -1,0 +1,7 @@
+{
+  "temperature": 1.7232,
+  "dev_ece_before": 0.1055,
+  "dev_ece_after": 0.0264,
+  "test_ece_before": 0.097,
+  "test_ece_after": 0.0303
+}

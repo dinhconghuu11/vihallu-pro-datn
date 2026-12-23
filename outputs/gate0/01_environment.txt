@@ -1,0 +1,12 @@
+Timestamp: 2026-12-21T08:46:09.602755+00:00
+OS: Windows-10-10.0.26300-SP0
+Python: 3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]
+Processor: Intel64 Family 6 Model 154 Stepping 3, GenuineIntel
+Device: CPU-only (Stage 1 local workstation)
+numpy==2.4.6
+pandas==3.1.2
+scipy==1.17.1
+sklearn==1.9.1
+joblib==1.6.0
+fastapi==NOT_INSTALLED
+pydantic==NOT_INSTALLED

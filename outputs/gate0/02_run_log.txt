@@ -1,0 +1,5 @@
+[2026-12-21T08:44:17.487768+00:00] Starting B0 TF-IDF + Calibrated LinearSVC training (CPU-only)
+[P0 85/15] fit=32.86s | val Macro-F1=0.4644 | Acc=0.4657 | per_class={'no': 0.4341, 'intrinsic': 0.4725, 'extrinsic': 0.4867}
+[P1 70/15/15] fit=27.47s | dev Macro-F1=0.4601 | test Macro-F1=0.4464 | test Acc=0.4486 | latency=6.976 ms/sample
+[Submission] Wrote 1000 predictions to outputs\gate0\05_submission_tfidf.csv
+[Done] Model saved to outputs\models\b0_tfidf_svm\model.joblib (11.388 MB) in 112.17s

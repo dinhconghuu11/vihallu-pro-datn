@@ -1,10 +1,9 @@
-"""Public exports for `engine.src` (ViHallu Enterprise v2.0 AI Engine)."""
+"""Public exports for `engine.src` (ViHallu Enterprise v2.0 AI Engine — Real ModelRegistry)."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-# Allow importing `contracts.schemas` whether invoked from repo root or `engine/`.
 _WORKSPACE_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(_WORKSPACE_ROOT))
@@ -18,8 +17,8 @@ from engine.src.hybrid_retriever import (
     LightweightLexicalBiEncoder,
     tokenize_vietnamese,
 )
-from engine.src.mock_engine import MockB0Engine
-from engine.src.server import DEFAULT_PORT, app, create_app
+# Lazy-loaded via __getattr__ to avoid circular import with src.features.entities
+# Lazy-loaded via __getattr__ to keep CLI/training decoupled from FastAPI
 from engine.src.symbolic_extractor import FastSymbolicExtractor
 from engine.src.text_norm import compute_context_hash, normalize_for_hash, normalize_for_matching
 from engine.src.verdict import (
@@ -41,8 +40,10 @@ __all__ = [
     "HybridRetriever",
     "LightweightBM25",
     "LightweightLexicalBiEncoder",
-    "MockB0Engine",
+    "LoadedModelEntry",
+    "ModelRegistry",
     "PRESET_THRESHOLDS",
+    "RealInferenceEngine",
     "SplitClaim",
     "TemperatureCalibrator",
     "TextSpanSegment",
@@ -59,3 +60,12 @@ __all__ = [
     "split_sentences_with_spans",
     "tokenize_vietnamese",
 ]
+
+def __getattr__(name: str):
+    if name in ("LoadedModelEntry", "ModelRegistry", "RealInferenceEngine"):
+        from engine.src import model_registry as _mr
+        return getattr(_mr, name)
+    if name in ("DEFAULT_PORT", "app", "create_app"):
+        from engine.src import server as _srv
+        return getattr(_srv, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

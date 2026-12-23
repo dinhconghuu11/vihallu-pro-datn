@@ -1,0 +1,10 @@
+{
+  "default_model": "b2_evidence",
+  "auto_decision_threshold": 0.85,
+  "enable_guardrails": true,
+  "enable_long_doc_retrieval": true,
+  "long_doc_word_threshold": 220,
+  "enable_cache": true,
+  "require_api_key": false,
+  "show_advanced_metrics": false
+}

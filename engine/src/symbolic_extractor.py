@@ -473,7 +473,10 @@ def extract_percentages_and_numbers(
             span = m.span()
             if _overlaps_any(span, used):
                 continue
-            percentages.append(_parse_vn_number(m.group(1), prefer_decimal=True))
+            try:
+                percentages.append(_parse_vn_number(m.group(1), prefer_decimal=True))
+            except ValueError:
+                pass
             used.append(span)
 
     numbers: list[float] = []
@@ -481,7 +484,10 @@ def extract_percentages_and_numbers(
         span = m.span()
         if _overlaps_any(span, used):
             continue
-        numbers.append(_parse_vn_number(m.group(1), prefer_decimal=False))
+        try:
+            numbers.append(_parse_vn_number(m.group(1), prefer_decimal=False))
+        except ValueError:
+            pass
         used.append(span)
 
     return percentages, numbers

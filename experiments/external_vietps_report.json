@@ -1,0 +1,88 @@
+{
+  "generated_at": "2026-12-22T07:01:45.636304+00:00",
+  "status": "completed",
+  "protocol": "RQ4_zero_tuning_binary_mapping (no -> NON-HALLUCINATION; intrinsic+extrinsic -> HALLUCINATION)",
+  "dataset": "data/external_vietps/postgenerate_gpt.csv",
+  "n_total_dataset": 7434,
+  "device_used": "cpu",
+  "stratified_subset_used": true,
+  "subset_size_b1_b2": 40,
+  "subset_seed": 42,
+  "models": {
+    "b0_tfidf_svm": {
+      "model_id": "b0_tfidf_svm",
+      "n_evaluated": 7434,
+      "binary_macro_f1": 0.6693,
+      "hallucination_f1": 0.721,
+      "hallucination_precision": 0.6352,
+      "hallucination_recall": 0.8337,
+      "accuracy": 0.6774,
+      "confusion_matrix_2x2": [
+        [
+          1937,
+          1780
+        ],
+        [
+          618,
+          3099
+        ]
+      ],
+      "labels_order": [
+        "NON-HALLUCINATION",
+        "HALLUCINATION"
+      ],
+      "avg_latency_ms": 4.75,
+      "total_eval_sec": 35.33
+    },
+    "b1_xlmr": {
+      "model_id": "b1_xlmr",
+      "n_evaluated": 40,
+      "binary_macro_f1": 0.4203,
+      "hallucination_f1": 0.6667,
+      "hallucination_precision": 0.5135,
+      "hallucination_recall": 0.95,
+      "accuracy": 0.525,
+      "confusion_matrix_2x2": [
+        [
+          2,
+          18
+        ],
+        [
+          1,
+          19
+        ]
+      ],
+      "labels_order": [
+        "NON-HALLUCINATION",
+        "HALLUCINATION"
+      ],
+      "avg_latency_ms": 829.75,
+      "total_eval_sec": 33.19
+    },
+    "b2_evidence": {
+      "model_id": "b2_evidence",
+      "n_evaluated": 40,
+      "binary_macro_f1": 0.6011,
+      "hallucination_f1": 0.7407,
+      "hallucination_precision": 0.5882,
+      "hallucination_recall": 1.0,
+      "accuracy": 0.65,
+      "confusion_matrix_2x2": [
+        [
+          6,
+          14
+        ],
+        [
+          0,
+          20
+        ]
+      ],
+      "labels_order": [
+        "NON-HALLUCINATION",
+        "HALLUCINATION"
+      ],
+      "avg_latency_ms": 12626.1,
+      "total_eval_sec": 505.04
+    }
+  }
+}

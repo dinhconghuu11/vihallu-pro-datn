@@ -1,30 +1,41 @@
-"""FastAPI Stateless Gateway for ViHallu Enterprise v2.0."""
+"""FastAPI Single-Port Commercial Gateway + Portal Server for ViHallu Enterprise v2.0.
+
+Serves:
+- Commercial single-port API (`/api/predict`, `/api/predict-batch`, `/api/evaluate`,
+  `/api/models`, `/api/samples/random`, `/api/api-keys`, `/api/policies`, `/api/feedback`)
+- Enterprise v1 Contract API (`/v1/guardrail/verify`, `/v1/batches`, `/v1/feedback`,
+  `/v1/policies`, `/v1/api-keys`)
+- Operational probes (`/health/ready`, `/health/live`, `/metrics`)
+- Static Web Portal (`portal/dist`) at `/` with SPA fallback to `index.html`
+"""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
-from backend.app.api.v1 import api_keys, batches, feedback, guardrail, health, policies
+from backend.app.api.v1 import api_keys, batches, commercial, feedback, guardrail, health, policies
 from backend.app.core.auth import ALL_SCOPES, hash_api_key
 from backend.app.core.config import Settings
 from backend.app.dependencies import AppContainer, build_container
 from backend.db.models import ApiKey, DomainPolicy, Tenant, User
 from contracts.schemas import BatchProgressEvent
 
+_WORKSPACE_ROOT = Path(__file__).resolve().parent.parent.parent
+_PORTAL_DIST_DIR = _WORKSPACE_ROOT / "portal" / "dist"
 
-def _seed_local_dev_tenant_if_empty(container: AppContainer) -> None:
-    """Seed a deterministic local development tenant + demo API key on empty SQLite DB."""
+
+def _seed_workspace_tenant_if_empty(container: AppContainer) -> None:
+    """Seed an initial workspace tenant + default API key on empty SQLite DB."""
     cfg = container.settings
-    if (
-        cfg.environment != "development"
-        or not cfg.database_url.startswith("sqlite")
-        or not cfg.dev_seed_api_key
-    ):
+    if not cfg.database_url.startswith("sqlite") or not cfg.dev_seed_api_key:
         return
 
     raw_key = cfg.dev_seed_api_key.strip()
@@ -37,8 +48,8 @@ def _seed_local_dev_tenant_if_empty(container: AppContainer) -> None:
             return
 
         tenant = Tenant(
-            name="VNBank Enterprise AI Platform (Local Dev)",
-            slug="vnbank-local-dev",
+            name="ViHallu Enterprise Workspace",
+            slug="vihallu-workspace",
             plan="enterprise",
             rate_limit_rps=60,
             monthly_quota_calls=250_000,
@@ -49,9 +60,9 @@ def _seed_local_dev_tenant_if_empty(container: AppContainer) -> None:
 
         user = User(
             tenant_id=tenant.id,
-            email="dev@vihallu.local",
-            full_name="Local Developer Admin",
-            password_hash="dev-only-not-for-production",
+            email="admin@vihallu.local",
+            full_name="Workspace Administrator",
+            password_hash="local-workspace-only",
             role="owner",
             scopes=list(ALL_SCOPES),
             is_active=True,
@@ -63,7 +74,7 @@ def _seed_local_dev_tenant_if_empty(container: AppContainer) -> None:
             ApiKey(
                 tenant_id=tenant.id,
                 created_by_user_id=user.id,
-                name="Local Portal Demo Key",
+                name="Default Workspace Key",
                 key_prefix=raw_key[:16],
                 key_sha256=hash_api_key(raw_key),
                 scopes=list(ALL_SCOPES),
@@ -73,12 +84,12 @@ def _seed_local_dev_tenant_if_empty(container: AppContainer) -> None:
             DomainPolicy(
                 tenant_id=tenant.id,
                 name="default",
-                preset="STRICT",
-                tau_intrinsic=0.30,
-                tau_extrinsic=0.40,
+                preset="BALANCED",
+                tau_intrinsic=0.45,
+                tau_extrinsic=0.55,
                 fail_mode="FAIL_CLOSED",
                 is_default=True,
-                description="Default Stage 1 local development guardrail policy.",
+                description="Chính sách kiểm chứng mặc định ViHallu Enterprise v2.0.",
             )
         )
         db.commit()
@@ -87,11 +98,13 @@ def _seed_local_dev_tenant_if_empty(container: AppContainer) -> None:
 def create_app(
     settings: Settings | None = None,
     container: AppContainer | None = None,
+    portal_dist_dir: Path | None = None,
 ) -> FastAPI:
     active_container = container or build_container(settings=settings)
     if container is None:
-        _seed_local_dev_tenant_if_empty(active_container)
+        _seed_workspace_tenant_if_empty(active_container)
     cfg = active_container.settings
+    dist_dir = portal_dist_dir or _PORTAL_DIST_DIR
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -102,8 +115,8 @@ def create_app(
         title=cfg.app_name,
         version=cfg.app_version,
         description=(
-            "ViHallu Enterprise v2.0 Stateless Guardrail Gateway — Claim-level Vietnamese "
-            "Hallucination Detection, Batch Auditing SSE, and Human-in-the-Loop Feedback API."
+            "ViHallu Enterprise v2.0 Single-Port Guardrail Gateway & Web Portal — Real ModelRegistry "
+            "(B0/B1/B2), Claim-level Vietnamese Hallucination Detection, Batch Evaluation & Feedback Pool."
         ),
         openapi_version="3.1.0",
         lifespan=lifespan,
@@ -118,12 +131,45 @@ def create_app(
         allow_headers=["*"],
     )
 
+    # API Routers (registered BEFORE SPA static fallback)
+    application.include_router(commercial.router)
     application.include_router(guardrail.router)
     application.include_router(batches.router)
     application.include_router(feedback.router)
     application.include_router(policies.router)
     application.include_router(api_keys.router)
     application.include_router(health.router)
+
+    # Single-Port Static Web Portal (`portal/dist`) + SPA fallback to `index.html`
+    assets_dir = dist_dir / "assets"
+    if assets_dir.exists():
+        application.mount("/assets", StaticFiles(directory=str(assets_dir)), name="portal-assets")
+
+    @application.get("/", include_in_schema=False)
+    def serve_portal_root() -> FileResponse:
+        index_file = dist_dir / "index.html"
+        if not index_file.exists():
+            raise HTTPException(
+                status_code=503,
+                detail="portal/dist/index.html chưa được build. Chạy `npm run build` trong thư mục portal/.",
+            )
+        return FileResponse(str(index_file))
+
+    @application.get("/{full_path:path}", include_in_schema=False)
+    def serve_portal_spa(full_path: str) -> FileResponse:
+        # Never swallow API / health / docs paths
+        if full_path.startswith(("api/", "v1/", "health/", "metrics", "docs", "redoc", "openapi.json")):
+            raise HTTPException(status_code=404, detail="Endpoint not found.")
+        candidate = (dist_dir / full_path).resolve()
+        if candidate.is_file() and str(candidate).startswith(str(dist_dir.resolve())):
+            return FileResponse(str(candidate))
+        index_file = dist_dir / "index.html"
+        if not index_file.exists():
+            raise HTTPException(
+                status_code=503,
+                detail="portal/dist/index.html chưa được build. Chạy `npm run build` trong thư mục portal/.",
+            )
+        return FileResponse(str(index_file))
 
     def custom_openapi() -> dict:
         if application.openapi_schema:
@@ -147,7 +193,6 @@ def create_app(
             "in": "header",
             "name": "X-API-Key",
         }
-        # Ensure SSE event payload schema is published for Portal/SDK typegen
         schemas = components.setdefault("schemas", {})
         if "BatchProgressEvent" not in schemas:
             sse_schema = BatchProgressEvent.model_json_schema(

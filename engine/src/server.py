@@ -1,20 +1,22 @@
 """Internal FastAPI Inference Service for ViHallu Enterprise v2.0 (Port 8081).
 
+Backed strictly by `ModelRegistry` / `RealInferenceEngine` (zero mock engine).
 Endpoints:
-- `POST /internal/verify`: Verify a `VerifyRequest` via `DynamicBatchEngine` + `MockB0Engine`.
-- `GET /health/ready`: Readiness probe reporting CPU engine & batcher status.
+- `POST /internal/verify`: Verify a `VerifyRequest` via `DynamicBatchEngine` + `RealInferenceEngine`.
+- `GET /health/ready`: Readiness probe reporting CPU engine & loaded model checkpoints.
+- `GET /metrics`: Prometheus text metrics endpoint.
 """
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 import uvicorn
 
 from contracts.schemas import InferenceEngineProtocol, VerifyRequest, VerifyResponse
 from engine.src.batcher import DynamicBatchEngine
-from engine.src.mock_engine import MockB0Engine
+from engine.src.model_registry import RealInferenceEngine
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8081
@@ -27,7 +29,7 @@ def create_app(
     max_batch_claims: int = 16,
 ) -> FastAPI:
     """Create the internal inference FastAPI application."""
-    inference_engine: InferenceEngineProtocol = engine or MockB0Engine()
+    inference_engine: InferenceEngineProtocol = engine or RealInferenceEngine()
     batcher = DynamicBatchEngine(
         inference_engine,
         window_ms=window_ms,
@@ -49,9 +51,11 @@ def create_app(
     )
     app.state.engine = inference_engine
     app.state.batcher = batcher
+    app.state.verify_count = 0
 
     @app.post("/internal/verify", response_model=VerifyResponse)
     async def internal_verify(payload: VerifyRequest) -> VerifyResponse:
+        app.state.verify_count += 1
         return await batcher.submit(payload)
 
     @app.get("/health/ready")
@@ -61,6 +65,15 @@ def create_app(
             "service": "vihallu-engine-internal",
             "port": DEFAULT_PORT,
         }
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics() -> Response:
+        body = (
+            "# HELP vihallu_engine_verify_total Total internal verify requests processed\n"
+            "# TYPE vihallu_engine_verify_total counter\n"
+            f"vihallu_engine_verify_total {app.state.verify_count}\n"
+        )
+        return Response(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
     return app
 

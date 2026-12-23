@@ -1,0 +1,22 @@
+{
+  "model_id": "b2_evidence",
+  "display_name": "B2 — Evidence-Aware Fusion (B1 + Similarity + NLI + Symbolic + Temperature Scaling)",
+  "stage": "B2",
+  "base_b1_dir": "outputs/models/b1_xlmr",
+  "dense_sim_model": "intfloat/multilingual-e5-small",
+  "nli_model": "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7",
+  "meta_learner": "lightgbm",
+  "seed": 42,
+  "ablation_stages": [
+    "B1",
+    "B1+sim_stat",
+    "B1+sim_stat+NLI",
+    "Full_B2"
+  ],
+  "temperature_scaling": {
+    "fit_split": "p1_dev",
+    "min_t": 0.2,
+    "max_t": 5.0
+  },
+  "output_dir": "outputs/models/b2_evidence"
+}

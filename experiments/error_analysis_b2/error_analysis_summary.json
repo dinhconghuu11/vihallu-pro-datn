@@ -1,0 +1,14 @@
+{
+  "source_predictions": "outputs/models/b2_evidence/p1_test_predictions.csv",
+  "total_samples": 1050,
+  "total_errors": 221,
+  "error_rate": 0.2105,
+  "long_context_word_threshold_p75": 208,
+  "bucket_counts": {
+    "INTRINSIC->NO": 28,
+    "EXTRINSIC->NO": 26,
+    "NO->EXTRINSIC": 14,
+    "INTRINSIC<->EXTRINSIC": 119,
+    "Context_dai": 61
+  }
+}

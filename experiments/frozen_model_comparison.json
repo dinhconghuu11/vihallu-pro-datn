@@ -1,0 +1,158 @@
+{
+  "schema_version": "1.0",
+  "frozen_at": "2026-12-22T04:50:28.395862+00:00",
+  "labels_order": [
+    "no",
+    "intrinsic",
+    "extrinsic"
+  ],
+  "dataset": {
+    "name": "ViHallu (DSC 2025)",
+    "p0_val_n": 1050,
+    "p0_passage_leakage_rate": 0.6895,
+    "p1_test_n": 1050,
+    "p1_context_overlap": 0,
+    "business_stress_test_n": 48
+  },
+  "models": [
+    {
+      "model_id": "b0_tfidf_svm",
+      "display_name": "B0 — TF-IDF + Calibrated LinearSVC (P0 Val)",
+      "split": "P0_val",
+      "is_official_benchmark": true,
+      "macro_f1": 0.4644,
+      "f1_no": 0.4341,
+      "f1_intrinsic": 0.4725,
+      "f1_extrinsic": 0.4867,
+      "accuracy": 0.4657,
+      "confusion_matrix": [
+        [
+          135,
+          124,
+          78
+        ],
+        [
+          89,
+          189,
+          89
+        ],
+        [
+          61,
+          120,
+          165
+        ]
+      ],
+      "avg_latency_ms": 6.98,
+      "model_size_mb": 11.39,
+      "notes": "Baseline thuần CPU trên Random Stratified 85/15 (P0, leakage 68.95% passages). ECE=0.0511. Phục vụ đối chiếu RQ3 (P0 vs P1)."
+    },
+    {
+      "model_id": "b0_tfidf_svm",
+      "display_name": "B0 — TF-IDF + Calibrated LinearSVC (P1 Test)",
+      "split": "P1_test",
+      "is_official_benchmark": true,
+      "macro_f1": 0.4464,
+      "f1_no": 0.4225,
+      "f1_intrinsic": 0.4316,
+      "f1_extrinsic": 0.485,
+      "accuracy": 0.4486,
+      "confusion_matrix": [
+        [
+          124,
+          111,
+          101
+        ],
+        [
+          73,
+          161,
+          133
+        ],
+        [
+          54,
+          107,
+          186
+        ]
+      ],
+      "avg_latency_ms": 6.98,
+      "model_size_mb": 11.39,
+      "notes": "Baseline thuần CPU trên Passage-Disjoint 70/15/15 (P1, overlap=0). ECE=0.0300. Giảm -0.0180 Macro-F1 so với P0 khi loại bỏ rò rỉ ngữ cảnh."
+    },
+    {
+      "model_id": "b1_xlmr",
+      "display_name": "B1 — XLM-RoBERTa-base (Smart Truncation 512)",
+      "split": "P1_test",
+      "is_official_benchmark": true,
+      "macro_f1": 0.7574,
+      "f1_no": 0.8018,
+      "f1_intrinsic": 0.7126,
+      "f1_extrinsic": 0.7579,
+      "accuracy": 0.7552,
+      "confusion_matrix": [
+        [
+          267,
+          59,
+          10
+        ],
+        [
+          37,
+          274,
+          56
+        ],
+        [
+          26,
+          69,
+          252
+        ]
+      ],
+      "avg_latency_ms": 11.08,
+      "model_size_mb": 1077.0,
+      "notes": "Backbone Transformer fine-tuned trên P1 Train (4.900 mẫu), đánh giá trên P1 Test (1.050 mẫu). ECE=0.0847. Kích thước tính theo thư mục inference outputs/models/b1_xlmr/best/."
+    },
+    {
+      "model_id": "b2_evidence",
+      "display_name": "B2 — Evidence-Aware Fusion (Official P1 Benchmark)",
+      "split": "P1_test",
+      "is_official_benchmark": true,
+      "macro_f1": 0.7906,
+      "f1_no": 0.8496,
+      "f1_intrinsic": 0.7544,
+      "f1_extrinsic": 0.7679,
+      "accuracy": 0.7895,
+      "confusion_matrix": [
+        [
+          288,
+          34,
+          14
+        ],
+        [
+          28,
+          278,
+          61
+        ],
+        [
+          26,
+          58,
+          263
+        ]
+      ],
+      "avg_latency_ms": 0.017,
+      "model_size_mb": 1078.08,
+      "notes": "Mốc nghiên cứu chính thức (B1 XLM-R + Similarity + NLI + Symbolic + LightGBM + Temperature Scaling T=1.7232). ECE giảm từ 0.0970 xuống 0.0303; vượt B1 +0.0332 Macro-F1. Kích thước tổng runtime = 1078.08 MB (B1 best 1077.0 MB + LightGBM 1.08 MB); avg_latency_ms=0.017 ms là thời gian riêng tầng LightGBM trên đặc trưng đã tính sẵn."
+    },
+    {
+      "model_id": "b2_evidence_prod_v1a",
+      "display_name": "B2 — Production v1A (Long-Doc Retrieval + Numeric/NLI Guardrail)",
+      "split": "P1_test",
+      "is_official_benchmark": false,
+      "macro_f1": 0.7889,
+      "f1_no": 0.8356,
+      "f1_intrinsic": 0.765,
+      "f1_extrinsic": 0.766,
+      "accuracy": 0.7876,
+      "confusion_matrix": null,
+      "avg_latency_ms": 110.44,
+      "model_size_mb": 1078.08,
+      "notes": "Bản triển khai thương mại (không thay thế mốc nghiên cứu thuần): bổ sung Truy xuất bằng chứng tài liệu dài và Guardrail xung đột số/ngữ nghĩa (nli_thr=0.94). Trên P1 Test: delta=-0.0017 Macro-F1 so với B2 thuần, giảm bỏ sót ảo giác xuống 50 ca (7.0%), Business Stress Test (n=48, 4 ngành) đạt 100.0% (p50=116.93 ms). confusion_matrix=null do commercial_benchmark_v1a.json chỉ lưu chỉ số tổng hợp (chưa xuất CSV từng mẫu)."
+    }
+  ]
+}

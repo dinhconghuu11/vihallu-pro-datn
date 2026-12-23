@@ -42,7 +42,7 @@ services:
     command: >
       uvicorn backend.app.main:app
       --host 0.0.0.0
-      --port 8000
+      --port 8010
       --workers ${API_WORKERS:-2}
       --proxy-headers
       --forwarded-allow-ips='*'
@@ -52,7 +52,7 @@ services:
       - REDIS_CACHE_URL=redis://redis-cache:6379/0
       - REDIS_BROKER_URL=redis://redis-broker:6379/0
       - ENGINE_URL=http://inference-service:8081
-      - USE_LOCAL_MOCK_ENGINE=${USE_LOCAL_MOCK_ENGINE:-false}
+      - USE_LOCAL_MOCK_ENGINE=${USE_LOCAL_MOCK_ENGINE:-true}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_ALGORITHM=${JWT_ALGORITHM:-HS256}
       - MINIO_ENDPOINT=minio:9000
@@ -78,7 +78,7 @@ services:
       - edge_net
       - core_net
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health/ready', timeout=3)\""]
       interval: 15s
       timeout: 5s
       retries: 5

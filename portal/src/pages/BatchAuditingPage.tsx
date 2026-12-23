@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity,
   AlertCircle,
   CheckCircle2,
   Download,
-  FileSpreadsheet,
   Filter,
   Flag,
   Play,
@@ -13,29 +11,20 @@ import {
   X,
 } from 'lucide-react'
 import type {
-  BatchJobResponse,
-  BatchProgressEvent,
-  BatchRowAuditItem,
   HallucinationLabel,
   PolicyConfig,
   PolicyPreset,
 } from '../types/contracts'
 import { HALLUCINATION_LABELS } from '../types/contracts'
 import {
-  createBatchJob,
-  getBatchDetail,
-  getBatchRows,
-  listBatches,
+  evaluateBatchCsv,
+  getModelsCatalog,
   submitFeedback,
-  subscribeBatchEvents,
+  type BatchEvaluateResponse,
+  type ModelCatalogItem,
 } from '../lib/api'
-import {
-  exportBatchResultsToCsv,
-  validateAuditCsv,
-  type CsvValidationResult,
-} from '../lib/csv'
+import { validateAuditCsv, type CsvValidationResult } from '../lib/csv'
 import { createPolicyFromPreset, labelMeta, verdictMeta } from '../lib/policy'
-import { SAMPLE_BATCH_CSV } from '../mocks/data'
 
 interface MatrixFilter {
   actual: HallucinationLabel
@@ -43,169 +32,69 @@ interface MatrixFilter {
 }
 
 export function BatchAuditingPage() {
-  const [batches, setBatches] = useState<BatchJobResponse[]>([])
-  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null)
-  const [activeBatch, setActiveBatch] = useState<BatchJobResponse | null>(null)
-  const [rows, setRows] = useState<BatchRowAuditItem[]>([])
+  const [models, setModels] = useState<ModelCatalogItem[]>([])
+  const [selectedModelId, setSelectedModelId] = useState<string>('b0_tfidf_svm')
+  const [batchPolicy, setBatchPolicy] = useState<PolicyConfig>(createPolicyFromPreset('BALANCED'))
 
-  // Upload & client-side CSV schema check state
-  const [csvFilename, setCsvFilename] = useState<string>('')
-  const [csvRawText, setCsvRawText] = useState<string>('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [validation, setValidation] = useState<CsvValidationResult | null>(null)
-  const [batchPolicy, setBatchPolicy] = useState<PolicyConfig>(
-    createPolicyFromPreset('STRICT'),
-  )
-  const [isLaunching, setIsLaunching] = useState<boolean>(false)
-  const [launchError, setLaunchError] = useState<string | null>(null)
+  const [isRunning, setIsRunning] = useState<boolean>(false)
+  const [error, setError] = useState<string | null>(null)
 
-  // Real-time SSE state
-  const [sseProgress, setSseProgress] = useState<BatchProgressEvent | null>(null)
-  const [sseLogs, setSseLogs] = useState<BatchProgressEvent[]>([])
-  const unsubscribeRef = useRef<(() => void) | null>(null)
-
-  // Interactive 3x3 Confusion Matrix filter & row flags
+  const [batchResult, setBatchResult] = useState<BatchEvaluateResponse | null>(null)
   const [matrixFilter, setMatrixFilter] = useState<MatrixFilter | null>(null)
   const [onlyMismatches, setOnlyMismatches] = useState<boolean>(false)
   const [flaggingRowId, setFlaggingRowId] = useState<string | null>(null)
+  const [flaggedMap, setFlaggedMap] = useState<Record<string, string>>({})
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  const loadBatchDetails = async (batchId: string) => {
-    const [job, jobRows] = await Promise.all([
-      getBatchDetail(batchId),
-      getBatchRows(batchId),
-    ])
-    setActiveBatch(job)
-    setRows(jobRows)
-    setBatches((prev) => {
-      const exists = prev.some((b) => b.batch_id === job.batch_id)
-      return exists
-        ? prev.map((b) => (b.batch_id === job.batch_id ? job : b))
-        : [job, ...prev]
-    })
-  }
-
   useEffect(() => {
     void (async () => {
       try {
-        const list = await listBatches()
-        setBatches(list)
-        if (list.length > 0) {
-          setSelectedBatchId(list[0].batch_id)
-          await loadBatchDetails(list[0].batch_id)
+        const cat = await getModelsCatalog()
+        setModels(cat.models)
+        if (cat.active_default_model) {
+          setSelectedModelId(cat.active_default_model)
         }
-      } catch (err) {
-        setLaunchError(err instanceof Error ? err.message : 'Không thể tải danh sách batch.')
+      } catch {
+        // fallback to default model
       }
     })()
-
-    return () => {
-      unsubscribeRef.current?.()
-    }
   }, [])
-
-  const handleCsvInput = (filename: string, text: string) => {
-    setCsvFilename(filename)
-    setCsvRawText(text)
-    setValidation(validateAuditCsv(text))
-    setLaunchError(null)
-  }
 
   const handleFileSelected = async (file: File | null) => {
     if (!file) return
+    setSelectedFile(file)
+    setError(null)
     const text = await file.text()
-    handleCsvInput(file.name, text)
+    setValidation(validateAuditCsv(text))
   }
 
-  const handleLoadSampleCsv = () => {
-    handleCsvInput('mau_kiem_toan_doanh_nghiep_18dong.csv', SAMPLE_BATCH_CSV)
-  }
-
-  const handleDownloadSampleCsv = () => {
-    const blob = new Blob(['\uFEFF' + SAMPLE_BATCH_CSV], {
-      type: 'text/csv;charset=utf-8',
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'vihallu_sample_audit_template.csv'
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const handleStartBatch = async () => {
-    if (!validation?.valid || !csvRawText) return
-    setIsLaunching(true)
-    setLaunchError(null)
+  const handleRunEvaluation = async () => {
+    if (!selectedFile || !validation?.valid) return
+    setIsRunning(true)
+    setError(null)
     setMatrixFilter(null)
     setOnlyMismatches(false)
-    setSseLogs([])
-    unsubscribeRef.current?.()
-
+    setFlaggedMap({})
+    setFeedbackBanner(null)
     try {
-      const created = await createBatchJob({
-        filename: csvFilename || 'audit_upload.csv',
-        csvContent: csvRawText,
+      const res = await evaluateBatchCsv({
+        file: selectedFile,
+        modelId: selectedModelId,
         policy: batchPolicy,
       })
-      setSelectedBatchId(created.batch_id)
-      setActiveBatch(created)
-      setBatches((prev) => [created, ...prev])
-      setRows([])
-      setSseProgress({
-        batch_id: created.batch_id,
-        status: created.status,
-        processed_rows: 0,
-        total_rows: created.metrics.total_rows,
-        progress_percent: 0,
-        event_type: 'progress',
-        timestamp: created.created_at,
-      })
-
-      // Đăng ký luồng SSE /v1/batches/{id}/events
-      unsubscribeRef.current = subscribeBatchEvents(created.batch_id, {
-        onEvent: (evt) => {
-          setSseProgress(evt)
-          setSseLogs((prev) => [...prev.slice(-7), evt])
-          if (evt.event_type === 'completed' || evt.event_type === 'failed') {
-            void loadBatchDetails(created.batch_id)
-          }
-        },
-        onError: (err) => {
-          setLaunchError(`Lỗi kết nối SSE: ${err.message}`)
-        },
-      })
+      setBatchResult(res)
     } catch (err) {
-      setLaunchError(err instanceof Error ? err.message : 'Không thể tạo lô kiểm toán.')
+      setError(err instanceof Error ? err.message : 'Không thể chạy đánh giá hàng loạt.')
     } finally {
-      setIsLaunching(false)
+      setIsRunning(false)
     }
   }
 
-  const handleSelectExistingBatch = async (batchId: string) => {
-    unsubscribeRef.current?.()
-    setSelectedBatchId(batchId)
-    setMatrixFilter(null)
-    setOnlyMismatches(false)
-    setSseProgress(null)
-    setSseLogs([])
-    await loadBatchDetails(batchId)
-  }
-
-  const handleExportResults = () => {
-    if (rows.length === 0 || !activeBatch) return
-    const csv = exportBatchResultsToCsv(rows)
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `ket_qua_${activeBatch.filename.replace(/\.csv$/i, '')}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const handleOneClickFlag = async (row: BatchRowAuditItem) => {
+  const handleOneClickFlag = async (row: BatchEvaluateResponse['rows'][number]) => {
     setFlaggingRowId(row.request_id)
     setFeedbackBanner(null)
     try {
@@ -223,26 +112,20 @@ export function BatchAuditingPage() {
         response: row.response,
         predicted_label: row.predicted_label,
         corrected_label: corrected,
-        notes: `Báo sai 1 chạm từ Batch #${activeBatch?.batch_id.slice(0, 8)} (dòng #${row.row_index})`,
+        notes: `Báo sai từ Batch #${batchResult?.batch_id.slice(0, 8)} (dòng #${row.row_index})`,
       })
-
-      setRows((prev) =>
-        prev.map((item) =>
-          item.request_id === row.request_id
-            ? { ...item, flagged_feedback_id: fb.feedback_id }
-            : item,
-        ),
-      )
+      setFlaggedMap((prev) => ({ ...prev, [row.request_id]: fb.feedback_id }))
       setFeedbackBanner(
-        `Đã ghi nhận báo sai dòng #${row.row_index} (${row.predicted_label} → ${corrected}) vào feedback_pool [ID: ${fb.feedback_id.slice(0, 8)}].`,
+        `Đã lưu phản hồi dòng #${row.row_index} (${row.predicted_label} → ${corrected}) vào feedback_pool [${fb.feedback_id.slice(0, 8)}].`,
       )
     } catch (err) {
-      setLaunchError(err instanceof Error ? err.message : 'Lỗi gửi báo sai.')
+      setError(err instanceof Error ? err.message : 'Lỗi gửi báo sai.')
     } finally {
       setFlaggingRowId(null)
     }
   }
 
+  const rows = batchResult?.rows ?? []
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
       if (matrixFilter) {
@@ -258,348 +141,203 @@ export function BatchAuditingPage() {
     })
   }, [rows, matrixFilter, onlyMismatches])
 
-  const metrics = activeBatch?.metrics
+  const metrics = batchResult?.metrics ?? null
   const confusionMatrix = metrics?.confusion_matrix ?? null
-  const isStreaming =
-    activeBatch?.status === 'QUEUED' ||
-    activeBatch?.status === 'RUNNING' ||
-    (sseProgress !== null && sseProgress.status === 'RUNNING')
-
-  const progressPct =
-    sseProgress && sseProgress.batch_id === activeBatch?.batch_id
-      ? sseProgress.progress_percent
-      : activeBatch?.status === 'COMPLETED'
-        ? 100
-        : 0
 
   return (
     <div className="space-y-5">
-      {/* Khối 1: Tải lên CSV + Kiểm tra Schema tại trình duyệt + Tiến độ SSE */}
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Nạp tệp kiểm toán CSV & Kiểm định Schema tại trình duyệt
-              </h2>
-              <p className="text-xs text-slate-500">
-                Bắt buộc có cột <code className="font-mono text-indigo-700">context</code>,{' '}
-                <code className="font-mono text-indigo-700">prompt</code>,{' '}
-                <code className="font-mono text-indigo-700">response</code>; tùy chọn cột{' '}
-                <code className="font-mono text-indigo-700">label</code> để tính Macro-F1 & Ma trận 3×3.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadSampleCsv}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              >
-                <Download className="h-3.5 w-3.5" /> Tải file mẫu
-              </button>
-              <button
-                type="button"
-                onClick={handleLoadSampleCsv}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" /> Nạp CSV mẫu (18 dòng)
-              </button>
-            </div>
+      {/* Khối 1: Upload CSV thật + chọn model & policy */}
+      <section className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-[#09090B]">
+              Đánh giá hàng loạt từ tệp CSV thực tế (/api/evaluate)
+            </h2>
+            <p className="text-xs text-[#52525B]">
+              Tải lên tệp CSV có các cột <code className="font-mono text-sky-600">context</code>,{' '}
+              <code className="font-mono text-sky-600">prompt</code>,{' '}
+              <code className="font-mono text-sky-600">response</code> (khuyến nghị thêm cột{' '}
+              <code className="font-mono text-sky-600">label</code> từ <code className="font-mono">data/splits/p1_test.csv</code> để tính Macro-F1 & Ma trận 3×3).
+            </p>
           </div>
 
-          {/* Dropzone */}
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault()
-              const file = e.dataTransfer.files?.[0] ?? null
-              void handleFileSelected(file)
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-5 text-center transition hover:border-indigo-400 hover:bg-indigo-50/40"
+          <select
+            aria-label="Chọn mô hình đánh giá"
+            value={selectedModelId}
+            onChange={(e) => setSelectedModelId(e.target.value)}
+            className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#09090B] focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
           >
-            <Upload className="h-6 w-6 text-indigo-500" />
-            <p className="mt-1.5 text-xs font-semibold text-slate-800">
-              {csvFilename
-                ? `Đã chọn: ${csvFilename}`
-                : 'Kéo thả tệp .csv vào đây hoặc bấm để chọn tệp từ máy'}
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Kiểm tra schema tức thì trước khi đẩy lên ARQ Worker (chunk 256 dòng + SSE heartbeat 15s)
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
-            />
-          </div>
-
-          {/* Kết quả kiểm tra schema */}
-          {validation && (
-            <div
-              className={`mt-3 rounded-lg border p-3 text-xs ${
-                validation.valid
-                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                  : 'border-rose-200 bg-rose-50 text-rose-900'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  {validation.valid ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      Schema hợp lệ — {validation.rows.length} dòng sẵn sàng kiểm toán
-                    </>
-                  ) : (
-                    <>
-                      <AlertCircle className="h-4 w-4 text-rose-600" />
-                      Schema không đạt yêu cầu — chặn gửi lên máy chủ
-                    </>
-                  )}
-                </div>
-                {validation.hasGroundTruthLabel && (
-                  <span className="rounded bg-white/80 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                    Có cột ground-truth label
-                  </span>
-                )}
-              </div>
-
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {validation.headers.map((h) => (
-                  <span
-                    key={h}
-                    className="rounded border border-black/10 bg-white/80 px-2 py-0.5 font-mono text-[10px]"
-                  >
-                    {h}
-                  </span>
-                ))}
-              </div>
-
-              {validation.errors.length > 0 && (
-                <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px]">
-                  {validation.errors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
-                </ul>
-              )}
-              {validation.warnings.length > 0 && (
-                <ul className="mt-1.5 space-y-0.5 text-[11px] text-amber-800">
-                  {validation.warnings.map((w, i) => (
-                    <li key={i}>• {w}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {/* Policy & nút khởi chạy */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-slate-600">Chính sách kiểm toán:</span>
-              <div className="flex rounded-lg bg-slate-100 p-0.5">
-                {(['STRICT', 'BALANCED'] as Exclude<PolicyPreset, 'CUSTOM'>[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setBatchPolicy(createPolicyFromPreset(p))}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                      batchPolicy.preset === p
-                        ? 'bg-indigo-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-              <span className="font-mono text-[11px] text-slate-500">
-                (τ_int={batchPolicy.tau_intrinsic.toFixed(2)}, τ_ext=
-                {batchPolicy.tau_extrinsic.toFixed(2)})
-              </span>
-            </div>
-
-            <button
-              type="button"
-              disabled={!validation?.valid || isLaunching || isStreaming}
-              onClick={() => void handleStartBatch()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isLaunching || isStreaming ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
-              )}
-              Khởi chạy kiểm toán lô (SSE)
-            </button>
-          </div>
-
-          {launchError && (
-            <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-              {launchError}
-            </div>
-          )}
+            {models.length === 0 ? (
+              <option value="b0_tfidf_svm">b0_tfidf_svm (CPU)</option>
+            ) : (
+              models.map((m) => (
+                <option key={m.model_id} value={m.model_id} disabled={m.status !== 'ready'}>
+                  {m.model_id} — {m.status === 'ready' ? 'Sẵn sàng' : 'Chờ train Colab'}
+                </option>
+              ))
+            )}
+          </select>
         </div>
 
-        {/* Cột phải: Theo dõi SSE thời gian thực & Lịch sử các lô */}
-        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-5">
-          <div>
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            void handleFileSelected(e.dataTransfer.files?.[0] ?? null)
+          }}
+          onClick={() => fileInputRef.current?.click()}
+          className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-zinc-300 bg-[#F8FAFC] px-4 py-6 text-center transition hover:border-sky-500 hover:bg-sky-50/60"
+        >
+          <Upload className="h-6 w-6 text-sky-500" />
+          <p className="mt-1.5 text-xs font-semibold text-[#09090B]">
+            {selectedFile
+              ? `Đã chọn: ${selectedFile.name} (${(selectedFile.size / 1024).toFixed(1)} KB)`
+              : 'Kéo thả tệp .csv vào đây hoặc bấm để chọn tệp từ máy (VD: data/splits/p1_test.csv)'}
+          </p>
+          <p className="mt-0.5 text-[11px] text-[#52525B]">
+            Tự động kiểm tra schema UTF-8 trước khi chạy suy luận thật và che PII trước khi xuất CSV kết quả.
+          </p>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
+          />
+        </div>
+
+        {validation && (
+          <div
+            className={`mt-3 rounded-lg border p-3 text-xs ${
+              validation.valid
+                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                : 'border-rose-200 bg-rose-50 text-rose-900'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Activity className="h-4 w-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Tiến độ SSE thời gian thực
-                </h3>
+              <div className="flex items-center gap-1.5 font-semibold">
+                {validation.valid ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    Schema hợp lệ — {validation.rows.length} dòng sẵn sàng đánh giá
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="h-4 w-4 text-rose-600" />
+                    Schema không đạt yêu cầu
+                  </>
+                )}
               </div>
-              {activeBatch && (
-                <span
-                  className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold ${
-                    activeBatch.status === 'COMPLETED'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : activeBatch.status === 'FAILED'
-                        ? 'bg-rose-100 text-rose-800'
-                        : 'bg-indigo-100 text-indigo-800'
-                  }`}
-                >
-                  {activeBatch.status}
+              {validation.hasGroundTruthLabel && (
+                <span className="rounded bg-white/85 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                  Có cột ground-truth label
                 </span>
               )}
             </div>
-
-            {activeBatch ? (
-              <div className="mt-3">
-                <div className="flex items-center justify-between text-xs text-slate-600">
-                  <span className="truncate font-medium text-slate-900">
-                    {activeBatch.filename}
-                  </span>
-                  <span className="font-mono font-bold text-indigo-700">
-                    {sseProgress && sseProgress.batch_id === activeBatch.batch_id
-                      ? `${sseProgress.processed_rows}/${sseProgress.total_rows} (${progressPct.toFixed(0)}%)`
-                      : `${activeBatch.metrics.processed_rows}/${activeBatch.metrics.total_rows} (${progressPct.toFixed(0)}%)`}
-                  </span>
-                </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      activeBatch.status === 'COMPLETED'
-                        ? 'bg-emerald-500'
-                        : 'bg-indigo-600'
-                    }`}
-                    style={{ width: `${Math.min(100, progressPct)}%` }}
-                  />
-                </div>
-
-                {/* SSE Event Log */}
-                {sseLogs.length > 0 && (
-                  <div className="mt-3 rounded-lg bg-slate-900 p-2.5 font-mono text-[10.5px] text-slate-200">
-                    {sseLogs.map((evt, idx) => (
-                      <div key={idx} className="flex items-center justify-between gap-2 py-0.5">
-                        <span>
-                          <span
-                            className={
-                              evt.event_type === 'completed'
-                                ? 'text-emerald-400'
-                                : evt.event_type === 'heartbeat'
-                                  ? 'text-sky-400'
-                                  : 'text-indigo-300'
-                            }
-                          >
-                            [{evt.event_type}]
-                          </span>{' '}
-                          {evt.processed_rows}/{evt.total_rows} dòng ({evt.progress_percent}%)
-                        </span>
-                        <span className="text-slate-500">
-                          {new Date(evt.timestamp).toLocaleTimeString('vi-VN')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-slate-500">Chưa có lô kiểm toán nào được chọn.</p>
+            {validation.errors.length > 0 && (
+              <ul className="mt-1.5 list-disc pl-4 text-[11px]">
+                {validation.errors.map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+              </ul>
             )}
           </div>
+        )}
 
-          {/* Danh sách lô đã chạy */}
-          <div className="mt-4 border-t border-slate-100 pt-3">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Lịch sử các lô kiểm toán ({batches.length})
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-[#52525B]">Chính sách ngưỡng:</span>
+            <div className="flex rounded-lg border border-[#E4E4E7] bg-[#F8FAFC] p-0.5">
+              {(['STRICT', 'BALANCED'] as Exclude<PolicyPreset, 'CUSTOM'>[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setBatchPolicy(createPolicyFromPreset(p))}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                    batchPolicy.preset === p
+                      ? 'bg-sky-500 text-white'
+                      : 'text-[#52525B] hover:text-[#09090B]'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
             </div>
-            <div className="custom-scrollbar max-h-32 space-y-1.5 overflow-y-auto">
-              {batches.map((b) => {
-                const selected = b.batch_id === selectedBatchId
-                return (
-                  <button
-                    key={b.batch_id}
-                    type="button"
-                    onClick={() => void handleSelectExistingBatch(b.batch_id)}
-                    className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
-                      selected
-                        ? 'border-indigo-400 bg-indigo-50/70 text-indigo-950'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className="truncate font-medium">{b.filename}</span>
-                    <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-500">
-                      {b.metrics.total_rows} dòng · {b.status}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            <span className="font-mono text-[11px] text-[#52525B]">
+              (τ_int={batchPolicy.tau_intrinsic.toFixed(2)}, τ_ext={batchPolicy.tau_extrinsic.toFixed(2)})
+            </span>
           </div>
+
+          <button
+            type="button"
+            disabled={!validation?.valid || isRunning}
+            onClick={() => void handleRunEvaluation()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isRunning ? (
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            {isRunning ? 'Đang suy luận...' : 'Chạy đánh giá CSV thật'}
+          </button>
         </div>
+
+        {error && (
+          <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            {error}
+          </div>
+        )}
       </section>
 
-      {/* Khối 2: Thẻ chỉ số Macro-F1 / Accuracy + Ma trận nhầm lẫn 3x3 tương tác */}
-      {activeBatch && metrics && (
+      {/* Khối 2: KPI Macro-F1 / Accuracy / Per-class F1 + Ma trận nhầm lẫn 3×3 tương tác */}
+      {batchResult && metrics && (
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* KPI cards */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:col-span-5 xl:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <div className="grid grid-cols-2 gap-3 xl:col-span-5">
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#52525B]">
                 Macro-F1
               </div>
-              <div className="mt-1 font-mono text-2xl font-bold text-indigo-700">
-                {metrics.macro_f1 !== null ? `${(metrics.macro_f1 * 100).toFixed(1)}%` : 'N/A'}
+              <div className="mt-1 font-mono text-2xl font-bold text-sky-600">
+                {metrics.macro_f1 !== null ? `${(metrics.macro_f1 * 100).toFixed(2)}%` : 'N/A'}
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Trung bình 3 lớp (NO / INT / EXT)
-              </div>
+              {metrics.per_class_f1 && (
+                <div className="mt-1 font-mono text-[10px] text-[#52525B]">
+                  NO {(metrics.per_class_f1.no * 100).toFixed(1)}% · INT {(metrics.per_class_f1.intrinsic * 100).toFixed(1)}% · EXT {(metrics.per_class_f1.extrinsic * 100).toFixed(1)}%
+                </div>
+              )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#52525B]">
                 Accuracy
               </div>
-              <div className="mt-1 font-mono text-2xl font-bold text-slate-900">
-                {metrics.accuracy !== null ? `${(metrics.accuracy * 100).toFixed(1)}%` : 'N/A'}
+              <div className="mt-1 font-mono text-2xl font-bold text-[#09090B]">
+                {metrics.accuracy !== null ? `${(metrics.accuracy * 100).toFixed(2)}%` : 'N/A'}
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Độ chính xác tổng trên {metrics.processed_rows} mẫu
+              <div className="mt-1 font-mono text-[10.5px] text-[#52525B]">
+                {metrics.total_rows} mẫu · {batchResult.latency_ms} ms tổng
               </div>
             </div>
 
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
-              <div className="text-[11px] font-semibold text-emerald-800">PASS (Hợp lệ)</div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+              <div className="text-[11px] font-semibold text-emerald-800">PASS</div>
               <div className="mt-1 font-mono text-xl font-bold text-emerald-700">
                 {metrics.pass_count}
               </div>
             </div>
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
               <div className="text-[11px] font-semibold text-amber-800">WARN_EXTRINSIC</div>
               <div className="mt-1 font-mono text-xl font-bold text-amber-700">
                 {metrics.warn_extrinsic_count}
               </div>
             </div>
 
-            <div className="col-span-2 rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 sm:col-span-1 xl:col-span-2">
+            <div className="col-span-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-rose-800">
-                  BLOCK_INTRINSIC (Mâu thuẫn nghiêm trọng)
+                  BLOCK_INTRINSIC (Mâu thuẫn nội tại)
                 </span>
                 <span className="font-mono text-xl font-bold text-rose-700">
                   {metrics.block_intrinsic_count}
@@ -608,26 +346,24 @@ export function BatchAuditingPage() {
             </div>
           </div>
 
-          {/* Interactive 3x3 Confusion Matrix */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-7">
+          <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs xl:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-[#09090B]">
                   Ma trận nhầm lẫn 3×3 tương tác (Confusion Matrix)
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Bấm trực tiếp vào từng ô <span className="font-medium">(Nhãn thực tế × Dự đoán)</span>{' '}
-                  để lọc danh sách mẫu bên dưới.
+                <p className="text-xs text-[#52525B]">
+                  Bấm vào từng ô (Thực tế × Dự đoán) để lọc danh sách mẫu đoán sai bên dưới.
                 </p>
               </div>
               {matrixFilter && (
                 <button
                   type="button"
                   onClick={() => setMatrixFilter(null)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-200/80"
                 >
                   <X className="h-3.5 w-3.5" />
-                  Đang lọc: Thực tế {matrixFilter.actual} → Dự đoán {matrixFilter.predicted}
+                  Lọc: {matrixFilter.actual} → {matrixFilter.predicted}
                 </button>
               )}
             </div>
@@ -637,13 +373,13 @@ export function BatchAuditingPage() {
                 <table className="w-full border-separate border-spacing-1.5 text-center text-xs">
                   <thead>
                     <tr>
-                      <th className="w-32 px-2 py-1 text-left text-[11px] font-semibold text-slate-500">
+                      <th className="w-32 px-2 py-1 text-left text-[11px] font-semibold text-[#52525B]">
                         Thực tế \ Dự đoán
                       </th>
                       {HALLUCINATION_LABELS.map((pred) => (
                         <th
                           key={pred}
-                          className="rounded bg-slate-100 px-2 py-1.5 font-mono text-[11px] font-bold text-slate-700"
+                          className="rounded bg-[#F8FAFC] px-2 py-1.5 font-mono text-[11px] font-bold text-[#09090B] ring-1 ring-[#E4E4E7]"
                         >
                           {pred}
                         </th>
@@ -653,7 +389,7 @@ export function BatchAuditingPage() {
                   <tbody>
                     {HALLUCINATION_LABELS.map((actual, rIdx) => (
                       <tr key={actual}>
-                        <td className="rounded bg-slate-100 px-2.5 py-2 text-left font-mono text-[11px] font-bold text-slate-700">
+                        <td className="rounded bg-[#F8FAFC] px-2.5 py-2 text-left font-mono text-[11px] font-bold text-[#09090B] ring-1 ring-[#E4E4E7]">
                           {actual}
                         </td>
                         {HALLUCINATION_LABELS.map((pred, cIdx) => {
@@ -662,11 +398,10 @@ export function BatchAuditingPage() {
                           const isSelected =
                             matrixFilter?.actual === actual &&
                             matrixFilter?.predicted === pred
-
                           const cellStyle = isSelected
-                            ? 'bg-indigo-600 text-white ring-2 ring-indigo-300'
+                            ? 'bg-sky-500 text-white ring-2 ring-sky-300'
                             : count === 0
-                              ? 'bg-slate-50 text-slate-300'
+                              ? 'bg-[#F8FAFC] text-zinc-300'
                               : isDiag
                                 ? 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200'
                                 : 'bg-rose-50 text-rose-900 hover:bg-rose-100 border border-rose-200'
@@ -699,105 +434,89 @@ export function BatchAuditingPage() {
                 </table>
               </div>
             ) : (
-              <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                Lô dữ liệu này không có cột <code className="font-mono">label</code> hoặc đang xử lý SSE — chưa có Ma trận nhầm lẫn 3×3.
+              <div className="mt-4 rounded-lg border border-dashed border-[#E4E4E7] bg-[#F8FAFC] p-6 text-center text-xs text-[#52525B]">
+                Tệp CSV này không có cột <code className="font-mono text-[#09090B]">label</code> nên chỉ trả về kết quả dự đoán (không có Ma trận 3×3).
               </div>
             )}
           </div>
         </section>
       )}
 
-      {/* Khối 3: Bảng chi tiết từng mẫu + Nút Báo sai 1 chạm & Xuất CSV */}
-      <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Danh sách mẫu kiểm toán ({filteredRows.length}/{rows.length})
-            </h3>
-            {matrixFilter && (
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-800">
-                {matrixFilter.actual} → {matrixFilter.predicted}
-              </span>
-            )}
-          </div>
+      {/* Khối 3: Bảng chi tiết từng mẫu + lọc lỗi + Báo sai + Tải CSV */}
+      {batchResult && (
+        <section className="rounded-xl border border-[#E4E4E7] bg-white shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <Filter className="h-4 w-4 text-sky-500" />
+              <h3 className="text-sm font-bold text-[#09090B]">
+                Danh sách mẫu đánh giá ({filteredRows.length}/{rows.length})
+              </h3>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setMatrixFilter(null)
-                setOnlyMismatches((v) => !v)
-              }}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                onlyMismatches
-                  ? 'border-rose-300 bg-rose-50 text-rose-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {onlyMismatches ? 'Đang lọc: Chỉ mẫu dự đoán lệch' : 'Lọc mẫu dự đoán lệch'}
-            </button>
-
-            {(matrixFilter || onlyMismatches) && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setMatrixFilter(null)
-                  setOnlyMismatches(false)
+                  setOnlyMismatches((v) => !v)
                 }}
-                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                  onlyMismatches
+                    ? 'border-rose-300 bg-rose-50 text-rose-800'
+                    : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-sky-300 hover:bg-sky-50'
+                }`}
               >
-                Hiện tất cả
+                {onlyMismatches ? 'Đang lọc: Chỉ mẫu đoán sai' : 'Lọc mẫu đoán sai'}
               </button>
-            )}
 
-            <button
-              type="button"
-              disabled={rows.length === 0}
-              onClick={handleExportResults}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" /> Xuất CSV kết quả
-            </button>
+              {(matrixFilter || onlyMismatches) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMatrixFilter(null)
+                    setOnlyMismatches(false)
+                  }}
+                  className="rounded-lg border border-[#E4E4E7] px-2.5 py-1.5 text-xs text-[#52525B] hover:bg-[#F8FAFC]"
+                >
+                  Hiện tất cả
+                </button>
+              )}
+
+              <a
+                href={batchResult.download_url}
+                download
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+              >
+                <Download className="h-3.5 w-3.5" /> Tải CSV kết quả (đã che PII)
+              </a>
+            </div>
           </div>
-        </div>
 
-        {feedbackBanner && (
-          <div className="mx-4 mt-3 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-            <span>{feedbackBanner}</span>
-            <button type="button" onClick={() => setFeedbackBanner(null)}>
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
+          {feedbackBanner && (
+            <div className="mx-4 mt-3 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+              <span>{feedbackBanner}</span>
+              <button type="button" onClick={() => setFeedbackBanner(null)}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5">#</th>
-                <th className="px-4 py-2.5">Ngữ cảnh & Phản hồi LLM</th>
-                <th className="px-4 py-2.5">Thực tế</th>
-                <th className="px-4 py-2.5">Dự đoán</th>
-                <th className="px-4 py-2.5">Phán quyết</th>
-                <th className="px-4 py-2.5 text-right">Hành động</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredRows.length === 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E4E4E7] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wide text-[#52525B]">
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                    {isStreaming
-                      ? 'Đang tiếp nhận kết quả kiểm toán qua luồng SSE...'
-                      : 'Không có mẫu nào khớp bộ lọc hiện tại.'}
-                  </td>
+                  <th className="px-4 py-2.5">#</th>
+                  <th className="px-4 py-2.5">Ngữ cảnh & Phản hồi LLM</th>
+                  <th className="px-4 py-2.5">Thực tế</th>
+                  <th className="px-4 py-2.5">Dự đoán</th>
+                  <th className="px-4 py-2.5">Phán quyết</th>
+                  <th className="px-4 py-2.5 text-right">Phản hồi</th>
                 </tr>
-              ) : (
-                filteredRows.map((row) => {
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {filteredRows.slice(0, 200).map((row) => {
                   const predMeta = labelMeta(row.predicted_label)
-                  const gtMeta = row.ground_truth_label
-                    ? labelMeta(row.ground_truth_label)
-                    : null
+                  const gtMeta = row.ground_truth_label ? labelMeta(row.ground_truth_label) : null
                   const vMeta = verdictMeta(row.verdict)
                   const isMismatch =
                     row.ground_truth_label !== null &&
@@ -806,19 +525,19 @@ export function BatchAuditingPage() {
                   return (
                     <tr
                       key={row.request_id}
-                      className={`align-top transition hover:bg-slate-50/70 ${
-                        isMismatch ? 'bg-rose-50/25' : ''
+                      className={`align-top transition hover:bg-[#F8FAFC] ${
+                        isMismatch ? 'bg-rose-50/30' : ''
                       }`}
                     >
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-500">
+                      <td className="px-4 py-3 font-mono font-semibold text-[#52525B]">
                         {row.row_index}
                       </td>
                       <td className="max-w-xl px-4 py-3">
-                        <div className="text-[11px] font-semibold text-slate-500">
-                          Context: <span className="font-normal text-slate-600">{row.context}</span>
+                        <div className="line-clamp-2 text-[11px] text-[#52525B]">
+                          <strong className="text-[#09090B]">Context:</strong> {row.context}
                         </div>
-                        <div className="mt-1 text-xs font-medium text-slate-900">
-                          Response: {row.response}
+                        <div className="mt-1 line-clamp-2 text-xs font-medium text-[#09090B]">
+                          <strong>Response:</strong> {row.response}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -829,7 +548,7 @@ export function BatchAuditingPage() {
                             {row.ground_truth_label}
                           </span>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-zinc-400">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -838,8 +557,8 @@ export function BatchAuditingPage() {
                         >
                           {row.predicted_label}
                         </span>
-                        <div className="mt-1 font-mono text-[10px] text-slate-400">
-                          {(row.confidence * 100).toFixed(0)}% · {row.latency_ms}ms
+                        <div className="mt-1 font-mono text-[10px] text-[#52525B]">
+                          {(row.confidence * 100).toFixed(0)}%
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -850,30 +569,34 @@ export function BatchAuditingPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {row.flagged_feedback_id ? (
+                        {flaggedMap[row.request_id] ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Đã báo sai
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Đã gửi
                           </span>
                         ) : (
                           <button
                             type="button"
                             disabled={flaggingRowId === row.request_id}
                             onClick={() => void handleOneClickFlag(row)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-md border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#09090B] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                           >
-                            <Flag className="h-3 w-3" />
-                            {flaggingRowId === row.request_id ? 'Đang gửi...' : 'Báo sai'}
+                            <Flag className="h-3 w-3" /> Báo sai
                           </button>
                         )}
                       </td>
                     </tr>
                   )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                })}
+              </tbody>
+            </table>
+          </div>
+          {filteredRows.length > 200 && (
+            <div className="border-t border-zinc-100 bg-[#F8FAFC] px-4 py-2 text-center text-[11px] text-[#52525B]">
+              Đang hiển thị 200/{filteredRows.length} dòng đầu tiên. Tải tệp CSV kết quả để xem toàn bộ.
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }

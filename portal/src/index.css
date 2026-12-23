@@ -8,6 +8,8 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #09090b;
   }
 }
 
@@ -22,20 +24,20 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #d4d4d8;
   border-radius: 9999px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #0ea5e9;
 }
 
 @keyframes evidencePulse {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.45);
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.55);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.22);
+    box-shadow: 0 0 0 5px rgba(14, 165, 233, 0.24);
   }
 }
 

@@ -1,0 +1,36 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Git & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Heavy checkpoints, runtime databases & logs (mounted via volumes at runtime)
+outputs/models/
+outputs/logs/
+outputs/gate0/
+data/
+experiments/
+*.db
+*.db-wal
+*.db-shm
+*.zip
+
+# Non-runtime / legacy / research folders
+_archive/
+notebooks/
+portal/
+reference/
+sdks/
+backend/
+engine/
+deploy/
+scripts/
+tests/

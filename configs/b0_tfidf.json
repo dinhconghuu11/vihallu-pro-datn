@@ -1,0 +1,18 @@
+{
+  "model_id": "b0_tfidf_svm",
+  "display_name": "B0 — TF-IDF (Word 1-2 + Char 3-5) + Calibrated LinearSVC",
+  "stage": "B0",
+  "seed": 42,
+  "word_ngram_range": [1, 2],
+  "char_ngram_range": [3, 5],
+  "word_max_features": 60000,
+  "char_max_features": 100000,
+  "min_df": 2,
+  "max_df": 0.9,
+  "sublinear_tf": true,
+  "C": 1.0,
+  "class_weight": "balanced",
+  "calibration_method": "sigmoid",
+  "calibration_cv": 3,
+  "output_dir": "outputs/models/b0_tfidf_svm"
+}

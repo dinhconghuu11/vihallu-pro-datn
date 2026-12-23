@@ -1,0 +1,61 @@
+{
+  "generated_at": "2026-12-21T08:44:06.118004+00:00",
+  "train_rows": 7000,
+  "public_test_rows": 1000,
+  "label_counts": {
+    "no": 2245,
+    "intrinsic": 2448,
+    "extrinsic": 2307
+  },
+  "label_ratios": {
+    "no": 0.3207,
+    "intrinsic": 0.3497,
+    "extrinsic": 0.3296
+  },
+  "duplicates": {
+    "exact_triplet_duplicates": 0,
+    "unique_context_hashes": 3865,
+    "repeated_context_rows": 3135,
+    "avg_samples_per_context": 1.811,
+    "train_public_test_context_overlap": 713
+  },
+  "lengths": {
+    "context": {
+      "word_mean": 179.7,
+      "word_median": 161.0,
+      "word_p90": 264.0,
+      "word_p95": 311.0,
+      "word_max": 1537.0,
+      "char_mean": 829.9,
+      "char_p95": 1443.0,
+      "char_max": 7221.0
+    },
+    "prompt": {
+      "word_mean": 26.76,
+      "word_median": 26.0,
+      "word_p90": 44.0,
+      "word_p95": 50.0,
+      "word_max": 94.0,
+      "char_mean": 120.81,
+      "char_p95": 225.0,
+      "char_max": 433.0
+    },
+    "response": {
+      "word_mean": 39.48,
+      "word_median": 40.0,
+      "word_p90": 52.0,
+      "word_p95": 55.0,
+      "word_max": 68.0,
+      "char_mean": 180.96,
+      "char_p95": 250.05,
+      "char_max": 306.0
+    },
+    "context_gt_200_words_ratio": 0.2733,
+    "context_gt_400_words_ratio": 0.0113
+  },
+  "p0_vs_p1_overlap": {
+    "p0_val_passage_leakage_rate": 0.6895,
+    "p0_overlap_passages": 661,
+    "p1_overlap_total": 0
+  }
+}

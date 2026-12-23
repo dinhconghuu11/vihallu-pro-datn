@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
-  BarChart3,
   Check,
   Code2,
   Copy,
@@ -17,14 +16,14 @@ import type {
   DomainPolicySetting,
   FailMode,
   PolicyPreset,
-  TenantQuotaUsage,
 } from '../types/contracts'
 import {
   createApiKey,
-  getApiKeysAndQuota,
+  getApiKeysAndUsage,
   getDomainPolicy,
   revokeApiKey,
   updateDomainPolicy,
+  type WorkspaceUsageSummary,
 } from '../lib/api'
 import { clampThreshold, createPolicyFromPreset } from '../lib/policy'
 
@@ -32,11 +31,10 @@ type SnippetTab = 'curl' | 'python' | 'typescript'
 
 export function DeveloperConsolePage() {
   const [keys, setKeys] = useState<ApiKeyItem[]>([])
-  const [quota, setQuota] = useState<TenantQuotaUsage | null>(null)
+  const [usage, setUsage] = useState<WorkspaceUsageSummary | null>(null)
   const [policySetting, setPolicySetting] = useState<DomainPolicySetting | null>(null)
 
   const [newKeyName, setNewKeyName] = useState<string>('')
-  const [newKeyEnv, setNewKeyEnv] = useState<'production' | 'staging' | 'sandbox'>('production')
   const [creatingKey, setCreatingKey] = useState<boolean>(false)
   const [revealedSecret, setRevealedSecret] = useState<{
     name: string
@@ -54,14 +52,14 @@ export function DeveloperConsolePage() {
     void (async () => {
       try {
         const [keysRes, polRes] = await Promise.all([
-          getApiKeysAndQuota(),
+          getApiKeysAndUsage(),
           getDomainPolicy(),
         ])
         setKeys(keysRes.items)
-        setQuota(keysRes.quota)
+        setUsage(keysRes.usage)
         setPolicySetting(polRes)
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Không thể tải cấu hình Developer Console.')
+        setError(err instanceof Error ? err.message : 'Không thể tải cấu hình Quản trị API.')
       }
     })()
   }, [])
@@ -74,7 +72,7 @@ export function DeveloperConsolePage() {
     try {
       const created = await createApiKey({
         name: newKeyName.trim(),
-        environment: newKeyEnv,
+        environment: 'production',
       })
       setKeys((prev) => [created.key, ...prev])
       setRevealedSecret({
@@ -108,7 +106,7 @@ export function DeveloperConsolePage() {
     try {
       const updated = await updateDomainPolicy(policySetting)
       setPolicySetting(updated)
-      setSavedNotice('Đã cập nhật chính sách miền mặc định thành công.')
+      setSavedNotice('Đã lưu chính sách ngưỡng mặc định vào cơ sở dữ liệu.')
       setTimeout(() => setSavedNotice(null), 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể lưu chính sách.')
@@ -127,23 +125,27 @@ export function DeveloperConsolePage() {
     }
   }
 
-  const activePreset = policySetting?.policy.preset ?? 'STRICT'
-  const activeTauInt = policySetting?.policy.tau_intrinsic ?? 0.30
-  const activeTauExt = policySetting?.policy.tau_extrinsic ?? 0.40
-  const activeFailMode = policySetting?.fail_mode ?? 'FAIL_OPEN'
+  const activePreset = policySetting?.policy.preset ?? 'BALANCED'
+  const activeTauInt = policySetting?.policy.tau_intrinsic ?? 0.45
+  const activeTauExt = policySetting?.policy.tau_extrinsic ?? 0.55
+  const activeFailMode = policySetting?.fail_mode ?? 'FAIL_CLOSED'
 
   const snippets = useMemo<Record<SnippetTab, string>>(() => {
-    const apiBase = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
+    const apiBase =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'http://127.0.0.1:8010'
     const keyPlaceholder = revealedSecret?.plaintext_key ?? 'vh_live_YOUR_API_KEY'
 
     return {
-      curl: `curl -X POST "${apiBase}/v1/guardrail/verify" \\
+      curl: `curl -X POST "${apiBase}/api/predict" \\
   -H "Content-Type: application/json" \\
   -H "X-API-Key: ${keyPlaceholder}" \\
   -d '{
-    "context": "Lãi suất ưu đãi 12 tháng đầu cố định 8,2%/năm.",
-    "prompt": "Lãi suất năm đầu là bao nhiêu?",
-    "response": "Lãi suất ưu đãi 12 tháng đầu là 6,5%/năm.",
+    "context": "Đoạn văn bản gốc cần đối chiếu.",
+    "prompt": "Câu hỏi người dùng?",
+    "response": "Câu trả lời do LLM sinh ra.",
+    "model_id": "b0_tfidf_svm",
     "policy": {
       "preset": "${activePreset}",
       "tau_intrinsic": ${activeTauInt.toFixed(2)},
@@ -156,33 +158,33 @@ client = ViHalluClient(
     base_url="${apiBase}",
     api_key="${keyPlaceholder}",
     fail_mode=FailMode.${activeFailMode},
-    timeout=3.0,
+    timeout=5.0,
 )
 
 res = client.verify(
-    context="Lãi suất ưu đãi 12 tháng đầu cố định 8,2%/năm.",
-    prompt="Lãi suất năm đầu là bao nhiêu?",
-    response="Lãi suất ưu đãi 12 tháng đầu là 6,5%/năm.",
+    context="Đoạn văn bản gốc cần đối chiếu.",
+    prompt="Câu hỏi người dùng?",
+    response="Câu trả lời do LLM sinh ra.",
     policy=PolicyConfig(
         preset=PolicyPreset.${activePreset},
         tau_intrinsic=${activeTauInt.toFixed(2)},
         tau_extrinsic=${activeTauExt.toFixed(2)},
     ),
 )
-print(res.verdict, res.overall_label, res.claims[0].rewrite_hint)`,
+print(res.verdict, res.overall_label, res.probabilities)`,
       typescript: `import { ViHalluClient } from "@vihallu/sdk";
 
 const client = new ViHalluClient({
   baseUrl: "${apiBase}",
   apiKey: "${keyPlaceholder}",
   failMode: "${activeFailMode}",
-  timeoutMs: 3000,
+  timeoutMs: 5000,
 });
 
 const res = await client.verify({
-  context: "Lãi suất ưu đãi 12 tháng đầu cố định 8,2%/năm.",
-  prompt: "Lãi suất năm đầu là bao nhiêu?",
-  response: "Lãi suất ưu đãi 12 tháng đầu là 6,5%/năm.",
+  context: "Đoạn văn bản gốc cần đối chiếu.",
+  prompt: "Câu hỏi người dùng?",
+  response: "Câu trả lời do LLM sinh ra.",
   policy: {
     preset: "${activePreset}",
     tau_intrinsic: ${activeTauInt.toFixed(2)},
@@ -193,15 +195,10 @@ console.log(res.verdict, res.overall_label);`,
     }
   }, [activePreset, activeTauInt, activeTauExt, activeFailMode, revealedSecret])
 
-  const quotaPercent = quota
-    ? Math.min(100, (quota.used_calls_this_month / Math.max(1, quota.monthly_quota_calls)) * 100)
+  const totalCalls = usage ? usage.verify_calls + usage.batch_rows_processed : 0
+  const quotaPct = usage
+    ? Math.min(100, (totalCalls / Math.max(1, usage.monthly_quota_calls)) * 100)
     : 0
-  const rpsPercent = quota
-    ? Math.min(100, (quota.current_peak_rps / Math.max(1, quota.rate_limit_rps)) * 100)
-    : 0
-  const maxDailyCalls = quota
-    ? Math.max(...quota.daily_usage.map((d) => d.total_calls), 1)
-    : 1
 
   return (
     <div className="space-y-5">
@@ -211,175 +208,93 @@ console.log(res.verdict, res.overall_label);`,
         </div>
       )}
 
-      {/* Khối 1: Hạn mức monthly_quota_calls & rate_limit_rps + Biểu đồ 7 ngày */}
-      {quota && (
-        <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <Gauge className="h-4 w-4 text-indigo-600" />
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Hạn mức & Lưu lượng Doanh nghiệp
-                  </h2>
-                </div>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {quota.tenant_name} · {quota.plan_tier}
-                </p>
-              </div>
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                Reset: {quota.billing_cycle_reset}
-              </span>
+      {/* Khối 1: Số liệu sử dụng thực tế từ SQLite/PostgreSQL usage_meters */}
+      {usage && (
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[#52525B]">
+              <span>Lượt kiểm chứng ({usage.period_month})</span>
+              <Gauge className="h-4 w-4 text-sky-500" />
             </div>
-
-            {/* monthly_quota_calls */}
-            <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700">
-                  Hạn mức tháng (<code className="font-mono text-indigo-700">monthly_quota_calls</code>)
-                </span>
-                <span className="font-mono font-bold text-slate-900">
-                  {quota.used_calls_this_month.toLocaleString('vi-VN')} /{' '}
-                  {quota.monthly_quota_calls.toLocaleString('vi-VN')}
-                </span>
-              </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-                <div
-                  className={`h-full rounded-full ${
-                    quotaPercent > 85 ? 'bg-rose-500' : 'bg-indigo-600'
-                  }`}
-                  style={{ width: `${quotaPercent}%` }}
-                />
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-                <span>Đã sử dụng {quotaPercent.toFixed(1)}% hạn mức tháng</span>
-                <span>Cache Hit Ratio: {(quota.cache_hit_ratio * 100).toFixed(0)}%</span>
-              </div>
+            <div className="mt-1 font-mono text-2xl font-bold text-[#09090B]">
+              {totalCalls.toLocaleString('vi-VN')}
             </div>
-
-            {/* rate_limit_rps */}
-            <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700">
-                  Giới hạn tốc độ (<code className="font-mono text-emerald-700">rate_limit_rps</code>)
-                </span>
-                <span className="font-mono font-bold text-slate-900">
-                  Đỉnh {quota.current_peak_rps} / {quota.rate_limit_rps} req/s
-                </span>
-              </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-                <div
-                  className="h-full rounded-full bg-emerald-500"
-                  style={{ width: `${rpsPercent}%` }}
-                />
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                Bảo vệ bởi Sliding-Window Rate Limiter (Redis Lua) theo từng tenant API Key.
-              </p>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
+              <div className="h-full rounded-full bg-sky-500" style={{ width: `${quotaPct}%` }} />
+            </div>
+            <div className="mt-1 text-[10.5px] text-[#52525B]">
+              Hạn mức: {usage.monthly_quota_calls.toLocaleString('vi-VN')} · {usage.rate_limit_rps} req/s
             </div>
           </div>
 
-          {/* Biểu đồ lưu lượng 7 ngày */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <BarChart3 className="h-4 w-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Lưu lượng kiểm chứng 7 ngày gần nhất
-                </h3>
-              </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-600">
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-xs bg-indigo-500" /> Hợp lệ (PASS)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-xs bg-amber-400" /> Cảnh báo
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" /> Chặn (BLOCK)
-                </span>
-              </div>
+          <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#52525B]">
+              Đơn lẻ / Hàng loạt
             </div>
+            <div className="mt-1 font-mono text-2xl font-bold text-sky-600">
+              {usage.verify_calls} / {usage.batch_rows_processed}
+            </div>
+            <div className="mt-1 text-[11px] text-[#52525B]">
+              Ghi nhận thực từ bảng <code className="font-mono">usage_meters</code>
+            </div>
+          </div>
 
-            <div className="mt-5 grid h-44 grid-cols-7 items-end gap-3 px-2">
-              {quota.daily_usage.map((day) => {
-                const totalHeightPct = Math.max(12, (day.total_calls / maxDailyCalls) * 100)
-                const blockPct = (day.blocked_calls / Math.max(1, day.total_calls)) * 100
-                const warnPct = (day.warned_calls / Math.max(1, day.total_calls)) * 100
-                const passPct = Math.max(0, 100 - blockPct - warnPct)
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-800">
+              Chặn / Cảnh báo
+            </div>
+            <div className="mt-1 font-mono text-2xl font-bold text-rose-700">
+              {usage.blocked_calls} / {usage.warned_calls}
+            </div>
+            <div className="mt-1 text-[11px] text-rose-800/80">
+              BLOCK_INTRINSIC / WARN_EXTRINSIC
+            </div>
+          </div>
 
-                return (
-                  <div key={day.date} className="flex h-full flex-col items-center justify-end gap-1.5">
-                    <span className="font-mono text-[10px] font-semibold text-slate-500">
-                      {(day.total_calls / 1000).toFixed(1)}k
-                    </span>
-                    <div
-                      title={`${day.date}: ${day.total_calls.toLocaleString('vi-VN')} calls | Block: ${day.blocked_calls} | Warn: ${day.warned_calls} | Avg: ${day.avg_latency_ms}ms`}
-                      className="flex w-full max-w-[44px] flex-col overflow-hidden rounded-t-md bg-slate-100"
-                      style={{ height: `${totalHeightPct}%` }}
-                    >
-                      <div className="bg-rose-500" style={{ height: `${blockPct}%` }} />
-                      <div className="bg-amber-400" style={{ height: `${warnPct}%` }} />
-                      <div className="bg-indigo-500" style={{ height: `${passPct}%` }} />
-                    </div>
-                    <div className="text-center">
-                      <div className="text-[11px] font-semibold text-slate-700">{day.date}</div>
-                      <div className="font-mono text-[9.5px] text-slate-400">
-                        {day.avg_latency_ms}ms
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
+          <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#52525B]">
+              Độ trễ trung bình
+            </div>
+            <div className="mt-1 font-mono text-2xl font-bold text-[#09090B]">
+              {usage.avg_latency_ms} ms
+            </div>
+            <div className="mt-1 text-[11px] text-[#52525B]">
+              {usage.tenant_name} ({usage.plan_tier})
             </div>
           </div>
         </section>
       )}
 
-      {/* Khối 2: Quản lý khóa X-API-Key & Cấu hình Chính sách Miền mặc định */}
+      {/* Khối 2: Quản lý khóa X-API-Key & Cấu hình Chính sách ngưỡng */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Quản lý API Keys */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-7">
+        <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs xl:col-span-7">
           <div className="flex items-center gap-1.5">
-            <KeyRound className="h-4 w-4 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Quản lý khóa xác thực <code className="font-mono text-indigo-700">X-API-Key</code>
+            <KeyRound className="h-4 w-4 text-sky-500" />
+            <h3 className="text-sm font-bold text-[#09090B]">
+              Quản lý khóa xác thực <code className="font-mono text-sky-600">X-API-Key</code>
             </h3>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Khóa được băm SHA-256 trên máy chủ; giá trị gốc chỉ hiển thị duy nhất 1 lần ngay khi khởi tạo.
+          <p className="mt-0.5 text-xs text-[#52525B]">
+            Khóa được băm SHA-256 trên máy chủ; giá trị gốc chỉ hiển thị duy nhất 1 lần ngay khi tạo.
           </p>
 
-          {/* Form tạo khóa mới */}
           <form onSubmit={(e) => void handleCreateKey(e)} className="mt-3 flex flex-wrap gap-2">
             <input
               type="text"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
-              placeholder="Tên ứng dụng / dịch vụ (VD: Chatbot Mobile App Prod)..."
-              className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              placeholder="Tên dịch vụ tích hợp (VD: Production RAG Service)..."
+              className="min-w-[220px] flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs text-[#09090B] focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
             />
-            <select
-              value={newKeyEnv}
-              onChange={(e) =>
-                setNewKeyEnv(e.target.value as 'production' | 'staging' | 'sandbox')
-              }
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="production">Production</option>
-              <option value="staging">Staging</option>
-              <option value="sandbox">Sandbox</option>
-            </select>
             <button
               type="submit"
               disabled={!newKeyName.trim() || creatingKey}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-600 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" /> Tạo khóa mới
             </button>
           </form>
 
-          {/* Khung hiển thị khóa bí mật 1 lần duy nhất */}
           {revealedSecret && (
             <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
               <div className="flex items-start justify-between gap-2">
@@ -392,17 +307,17 @@ console.log(res.verdict, res.overall_label);`,
                   onClick={() => setRevealedSecret(null)}
                   className="text-[11px] font-semibold text-amber-800 hover:underline"
                 >
-                  Đã lưu, ẩn đi
+                  Ẩn
                 </button>
               </div>
               <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2">
-                <code className="flex-1 break-all font-mono text-xs font-semibold text-slate-900">
+                <code className="flex-1 break-all font-mono text-xs font-semibold text-[#09090B]">
                   {revealedSecret.plaintext_key}
                 </code>
                 <button
                   type="button"
                   onClick={() => void handleCopy('new-secret', revealedSecret.plaintext_key)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-600"
                 >
                   {copiedId === 'new-secret' ? (
                     <>
@@ -418,41 +333,34 @@ console.log(res.verdict, res.overall_label);`,
             </div>
           )}
 
-          {/* Bảng danh sách khóa */}
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-100 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
+              <thead className="border-b border-[#E4E4E7] text-[10.5px] font-semibold uppercase tracking-wide text-[#52525B]">
                 <tr>
                   <th className="py-2 pr-3">Tên khóa</th>
-                  <th className="py-2 pr-3">Mã hiển thị</th>
-                  <th className="py-2 pr-3">Môi trường</th>
+                  <th className="py-2 pr-3">Tiền tố</th>
                   <th className="py-2 pr-3">Trạng thái</th>
                   <th className="py-2 text-right">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-zinc-100">
                 {keys.map((item) => (
-                  <tr key={item.key_id} className="hover:bg-slate-50/70">
+                  <tr key={item.key_id} className="hover:bg-[#F8FAFC]">
                     <td className="py-2.5 pr-3">
-                      <div className="font-semibold text-slate-900">{item.name}</div>
-                      <div className="text-[10.5px] text-slate-400">
-                        Tạo: {new Date(item.created_at).toLocaleDateString('vi-VN')}
+                      <div className="font-semibold text-[#09090B]">{item.name}</div>
+                      <div className="text-[10.5px] text-[#52525B]">
+                        {new Date(item.created_at).toLocaleDateString('vi-VN')}
                       </div>
                     </td>
-                    <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-700">
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-[#09090B]">
                       {item.key_prefix}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-700">
-                        {item.environment}
-                      </span>
                     </td>
                     <td className="py-2.5 pr-3">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           item.status === 'ACTIVE'
                             ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
+                            : 'bg-zinc-200 text-[#52525B]'
                         }`}
                       >
                         {item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã thu hồi'}
@@ -468,7 +376,7 @@ console.log(res.verdict, res.overall_label);`,
                           <Trash2 className="h-3 w-3" /> Thu hồi
                         </button>
                       ) : (
-                        <span className="text-[11px] text-slate-400">—</span>
+                        <span className="text-[11px] text-zinc-400">—</span>
                       )}
                     </td>
                   </tr>
@@ -478,20 +386,18 @@ console.log(res.verdict, res.overall_label);`,
           </div>
         </div>
 
-        {/* Chính sách miền mặc định & Chế độ FAIL_OPEN / FAIL_CLOSED */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs xl:col-span-5">
+        {/* Chính sách ngưỡng mặc định */}
+        <div className="rounded-xl border border-[#E4E4E7] bg-white p-4 shadow-xs xl:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Shield className="h-4 w-4 text-indigo-600" />
-              <h3 className="text-sm font-bold text-slate-900">
-                Chính sách miền mặc định
-              </h3>
+              <Shield className="h-4 w-4 text-sky-500" />
+              <h3 className="text-sm font-bold text-[#09090B]">Chính sách ngưỡng mặc định</h3>
             </div>
             <button
               type="button"
               disabled={!policySetting || savingPolicy}
               onClick={() => void handleSavePolicy()}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-600 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {savingPolicy ? 'Đang lưu...' : 'Lưu chính sách'}
@@ -506,10 +412,9 @@ console.log(res.verdict, res.overall_label);`,
 
           {policySetting && (
             <div className="mt-4 space-y-4">
-              {/* Preset */}
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Mức độ nghiêm ngặt mặc định (PolicyPreset)
+                <label className="mb-1.5 block text-xs font-semibold text-[#09090B]">
+                  Mức độ nghiêm ngặt (PolicyPreset)
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['STRICT', 'BALANCED', 'CUSTOM'] as PolicyPreset[]).map((preset) => (
@@ -524,8 +429,8 @@ console.log(res.verdict, res.overall_label);`,
                       }
                       className={`rounded-lg border px-2.5 py-2 text-center text-xs font-bold transition ${
                         policySetting.policy.preset === preset
-                          ? 'border-indigo-500 bg-indigo-50 text-indigo-800 ring-1 ring-indigo-500/30'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          ? 'border-sky-500 bg-sky-500 text-white shadow-2xs'
+                          : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-sky-300 hover:text-[#09090B]'
                       }`}
                     >
                       {preset}
@@ -534,10 +439,9 @@ console.log(res.verdict, res.overall_label);`,
                 </div>
               </div>
 
-              {/* Threshold Sliders */}
-              <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#E4E4E7] bg-[#F8FAFC] p-3">
                 <div>
-                  <div className="flex justify-between text-[11px] font-medium text-slate-700">
+                  <div className="flex justify-between text-[11px] font-medium text-[#09090B]">
                     <span>tau_intrinsic</span>
                     <span className="font-mono font-bold text-rose-700">
                       {policySetting.policy.tau_intrinsic.toFixed(2)}
@@ -563,7 +467,7 @@ console.log(res.verdict, res.overall_label);`,
                   />
                 </div>
                 <div>
-                  <div className="flex justify-between text-[11px] font-medium text-slate-700">
+                  <div className="flex justify-between text-[11px] font-medium text-[#09090B]">
                     <span>tau_extrinsic</span>
                     <span className="font-mono font-bold text-amber-700">
                       {policySetting.policy.tau_extrinsic.toFixed(2)}
@@ -590,89 +494,43 @@ console.log(res.verdict, res.overall_label);`,
                 </div>
               </div>
 
-              {/* FailMode */}
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Chế độ an toàn khi lỗi mạng / timeout (<code className="font-mono">FailMode</code>)
+                <label className="mb-1.5 block text-xs font-semibold text-[#09090B]">
+                  Chế độ an toàn (<code className="font-mono">FailMode</code>)
                 </label>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {(
-                    [
-                      {
-                        mode: 'FAIL_OPEN' as FailMode,
-                        title: 'FAIL_OPEN',
-                        desc: 'Trả PASS khi dịch vụ timeout để không gián đoạn chatbot CSKH.',
-                      },
-                      {
-                        mode: 'FAIL_CLOSED' as FailMode,
-                        title: 'FAIL_CLOSED',
-                        desc: 'Chặn phản hồi / ném ngoại lệ khi mất kết nối (Ngân hàng, Pháp lý).',
-                      },
-                    ] as const
-                  ).map((item) => (
+                <div className="grid grid-cols-2 gap-2">
+                  {(['FAIL_OPEN', 'FAIL_CLOSED'] as FailMode[]).map((mode) => (
                     <button
-                      key={item.mode}
+                      key={mode}
                       type="button"
-                      onClick={() =>
-                        setPolicySetting({
-                          ...policySetting,
-                          fail_mode: item.mode,
-                        })
-                      }
+                      onClick={() => setPolicySetting({ ...policySetting, fail_mode: mode })}
                       className={`rounded-lg border p-2.5 text-left transition ${
-                        policySetting.fail_mode === item.mode
-                          ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/30'
-                          : 'border-slate-200 hover:bg-slate-50'
+                        policySetting.fail_mode === mode
+                          ? 'border-sky-500 bg-sky-100/70 ring-1 ring-sky-500/40'
+                          : 'border-[#E4E4E7] bg-white hover:border-sky-300'
                       }`}
                     >
-                      <div className="font-mono text-xs font-bold text-slate-900">
-                        {item.title}
-                      </div>
-                      <p className="mt-1 text-[11px] leading-snug text-slate-600">{item.desc}</p>
+                      <div className="font-mono text-xs font-bold text-[#09090B]">{mode}</div>
                     </button>
                   ))}
                 </div>
               </div>
-
-              {/* PII Scrubbing toggle */}
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 p-3">
-                <input
-                  type="checkbox"
-                  checked={policySetting.mask_pii_in_log}
-                  onChange={(e) =>
-                    setPolicySetting({
-                      ...policySetting,
-                      mask_pii_in_log: e.target.checked,
-                    })
-                  }
-                  className="mt-0.5 h-4 w-4 rounded accent-indigo-600"
-                />
-                <div className="text-xs">
-                  <div className="font-semibold text-slate-800">
-                    Che dữ liệu nhạy cảm trước khi lưu Log & Feedback Pool (<code className="font-mono">PIIScrubber</code>)
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Chỉ chạy trước bước ghi Database/Log, không làm biến dạng văn bản trước suy luận AI.
-                  </p>
-                </div>
-              </label>
             </div>
           )}
         </div>
       </section>
 
-      {/* Khối 3: Khung mã mẫu tích hợp nhanh (cURL / Python / TypeScript) */}
-      <section className="rounded-xl border border-slate-200 bg-slate-950 text-slate-100 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
+      {/* Khối 3: Mã mẫu tích hợp nhanh */}
+      <section className="rounded-xl border border-zinc-800 bg-[#09090B] text-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
           <div className="flex items-center gap-2">
-            <Code2 className="h-4 w-4 text-indigo-400" />
+            <Code2 className="h-4 w-4 text-sky-400" />
             <h3 className="text-sm font-bold text-white">
-              Mã mẫu tích hợp nhanh (Đồng bộ theo chính sách hiện tại)
+              Mã mẫu tích hợp SDK (Python / TypeScript / cURL)
             </h3>
           </div>
-
           <div className="flex items-center gap-2">
-            <div className="flex rounded-lg bg-slate-900 p-0.5">
+            <div className="flex rounded-lg bg-zinc-900 p-0.5">
               {(
                 [
                   { id: 'curl', label: 'cURL' },
@@ -686,19 +544,18 @@ console.log(res.verdict, res.overall_label);`,
                   onClick={() => setSnippetTab(tab.id)}
                   className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
                     snippetTab === tab.id
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-sky-500 text-white'
+                      : 'text-[#D4D4D8] hover:text-white'
                   }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-
             <button
               type="button"
               onClick={() => void handleCopy(`snippet-${snippetTab}`, snippets[snippetTab])}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-[#D4D4D8] hover:border-sky-500 hover:text-white"
             >
               {copiedId === `snippet-${snippetTab}` ? (
                 <>
@@ -706,14 +563,13 @@ console.log(res.verdict, res.overall_label);`,
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" /> Sao chép mã
+                  <Copy className="h-3.5 w-3.5" /> Sao chép
                 </>
               )}
             </button>
           </div>
         </div>
-
-        <pre className="custom-scrollbar overflow-x-auto p-4 font-mono text-xs leading-6 text-indigo-100">
+        <pre className="custom-scrollbar overflow-x-auto p-4 font-mono text-xs leading-6 text-sky-100">
           <code>{snippets[snippetTab]}</code>
         </pre>
       </section>

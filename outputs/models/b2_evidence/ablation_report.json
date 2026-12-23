@@ -1,0 +1,317 @@
+{
+  "stages": [
+    {
+      "stage": "B1",
+      "num_features": 3,
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.76,
+        "accuracy": 0.7581,
+        "per_class_f1": {
+          "no": 0.7953,
+          "intrinsic": 0.7024,
+          "extrinsic": 0.7822
+        },
+        "confusion_matrix": [
+          [
+            270,
+            55,
+            12
+          ],
+          [
+            52,
+            262,
+            53
+          ],
+          [
+            20,
+            62,
+            264
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0777
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.7574,
+        "accuracy": 0.7552,
+        "per_class_f1": {
+          "no": 0.8018,
+          "intrinsic": 0.7126,
+          "extrinsic": 0.7579
+        },
+        "confusion_matrix": [
+          [
+            267,
+            59,
+            10
+          ],
+          [
+            37,
+            274,
+            56
+          ],
+          [
+            26,
+            69,
+            252
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0847
+      }
+    },
+    {
+      "stage": "B1+sim_stat",
+      "num_features": 17,
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.7454,
+        "accuracy": 0.7448,
+        "per_class_f1": {
+          "no": 0.7994,
+          "intrinsic": 0.6797,
+          "extrinsic": 0.7569
+        },
+        "confusion_matrix": [
+          [
+            279,
+            44,
+            14
+          ],
+          [
+            57,
+            243,
+            67
+          ],
+          [
+            25,
+            61,
+            260
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.1151
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.7478,
+        "accuracy": 0.7467,
+        "per_class_f1": {
+          "no": 0.7925,
+          "intrinsic": 0.694,
+          "extrinsic": 0.757
+        },
+        "confusion_matrix": [
+          [
+            273,
+            51,
+            12
+          ],
+          [
+            50,
+            254,
+            63
+          ],
+          [
+            30,
+            60,
+            257
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.1174
+      }
+    },
+    {
+      "stage": "B1+sim_stat+NLI",
+      "num_features": 22,
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.776,
+        "accuracy": 0.7752,
+        "per_class_f1": {
+          "no": 0.8266,
+          "intrinsic": 0.7248,
+          "extrinsic": 0.7766
+        },
+        "confusion_matrix": [
+          [
+            286,
+            37,
+            14
+          ],
+          [
+            46,
+            262,
+            59
+          ],
+          [
+            23,
+            57,
+            266
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.1043
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.7943,
+        "accuracy": 0.7933,
+        "per_class_f1": {
+          "no": 0.8449,
+          "intrinsic": 0.7638,
+          "extrinsic": 0.7742
+        },
+        "confusion_matrix": [
+          [
+            286,
+            35,
+            15
+          ],
+          [
+            28,
+            283,
+            56
+          ],
+          [
+            27,
+            56,
+            264
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.0899
+      }
+    },
+    {
+      "stage": "Full_B2",
+      "num_features": 29,
+      "p1_dev": {
+        "n_samples": 1050,
+        "macro_f1": 0.7758,
+        "accuracy": 0.7752,
+        "per_class_f1": {
+          "no": 0.8329,
+          "intrinsic": 0.7235,
+          "extrinsic": 0.771
+        },
+        "confusion_matrix": [
+          [
+            289,
+            33,
+            15
+          ],
+          [
+            45,
+            259,
+            63
+          ],
+          [
+            23,
+            57,
+            266
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.1055
+      },
+      "p1_test": {
+        "n_samples": 1050,
+        "macro_f1": 0.7906,
+        "accuracy": 0.7895,
+        "per_class_f1": {
+          "no": 0.8496,
+          "intrinsic": 0.7544,
+          "extrinsic": 0.7679
+        },
+        "confusion_matrix": [
+          [
+            288,
+            34,
+            14
+          ],
+          [
+            28,
+            278,
+            61
+          ],
+          [
+            26,
+            58,
+            263
+          ]
+        ],
+        "labels_order": [
+          "no",
+          "intrinsic",
+          "extrinsic"
+        ],
+        "ece": 0.097
+      }
+    }
+  ],
+  "calibrated_p1_test": {
+    "n_samples": 1050,
+    "macro_f1": 0.7906,
+    "accuracy": 0.7895,
+    "per_class_f1": {
+      "no": 0.8496,
+      "intrinsic": 0.7544,
+      "extrinsic": 0.7679
+    },
+    "confusion_matrix": [
+      [
+        288,
+        34,
+        14
+      ],
+      [
+        28,
+        278,
+        61
+      ],
+      [
+        26,
+        58,
+        263
+      ]
+    ],
+    "labels_order": [
+      "no",
+      "intrinsic",
+      "extrinsic"
+    ],
+    "ece": 0.0303
+  }
+}

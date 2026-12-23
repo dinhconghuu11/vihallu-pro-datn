@@ -1,0 +1,78 @@
+{
+  "model_id": "b1_xlmr",
+  "display_name": "B1 — XLM-RoBERTa-base (Smart Truncation 512)",
+  "stage": "B1",
+  "status": "ready",
+  "checkpoint_path": "outputs/models/b1_xlmr/best",
+  "trained_at": "2026-12-21T10:17:20.223484+00:00",
+  "device": "cuda",
+  "latency_ms": 11.084,
+  "model_size_mb": 1076.996,
+  "p0_val": null,
+  "p1_dev": {
+    "n_samples": 1050,
+    "macro_f1": 0.76,
+    "accuracy": 0.7581,
+    "per_class_f1": {
+      "no": 0.7953,
+      "intrinsic": 0.7024,
+      "extrinsic": 0.7822
+    },
+    "confusion_matrix": [
+      [
+        270,
+        55,
+        12
+      ],
+      [
+        52,
+        262,
+        53
+      ],
+      [
+        20,
+        62,
+        264
+      ]
+    ],
+    "labels_order": [
+      "no",
+      "intrinsic",
+      "extrinsic"
+    ],
+    "ece": 0.0777
+  },
+  "p1_test": {
+    "n_samples": 1050,
+    "macro_f1": 0.7574,
+    "accuracy": 0.7552,
+    "per_class_f1": {
+      "no": 0.8018,
+      "intrinsic": 0.7126,
+      "extrinsic": 0.7579
+    },
+    "confusion_matrix": [
+      [
+        267,
+        59,
+        10
+      ],
+      [
+        37,
+        274,
+        56
+      ],
+      [
+        26,
+        69,
+        252
+      ]
+    ],
+    "labels_order": [
+      "no",
+      "intrinsic",
+      "extrinsic"
+    ],
+    "ece": 0.0847
+  }
+}

@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+DROP TRIGGER IF EXISTS trg_tenants_updated_at ON tenants;
 CREATE TRIGGER trg_tenants_updated_at
     BEFORE UPDATE ON tenants
     FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS idx_users_tenant_id ON users (tenant_id);
 
+DROP TRIGGER IF EXISTS trg_users_updated_at ON users;
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
@@ -124,6 +126,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_domain_policies_tenant_default
     ON domain_policies (tenant_id)
     WHERE is_default = TRUE;
 
+DROP TRIGGER IF EXISTS trg_domain_policies_updated_at ON domain_policies;
 CREATE TRIGGER trg_domain_policies_updated_at
     BEFORE UPDATE ON domain_policies
     FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
@@ -197,6 +200,7 @@ CREATE INDEX IF NOT EXISTS idx_batch_jobs_tenant_created
 CREATE INDEX IF NOT EXISTS idx_batch_jobs_status
     ON batch_jobs (tenant_id, status);
 
+DROP TRIGGER IF EXISTS trg_batch_jobs_updated_at ON batch_jobs;
 CREATE TRIGGER trg_batch_jobs_updated_at
     BEFORE UPDATE ON batch_jobs
     FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
@@ -221,6 +225,7 @@ CREATE TABLE IF NOT EXISTS usage_meters (
 CREATE INDEX IF NOT EXISTS idx_usage_meters_tenant_period
     ON usage_meters (tenant_id, period_month);
 
+DROP TRIGGER IF EXISTS trg_usage_meters_updated_at ON usage_meters;
 CREATE TRIGGER trg_usage_meters_updated_at
     BEFORE UPDATE ON usage_meters
     FOR EACH ROW EXECUTE FUNCTION trigger_set_updated_at();
@@ -347,5 +352,21 @@ AS $$
       AND (ak.expires_at IS NULL OR ak.expires_at > NOW())
     LIMIT 1;
 $$;
+
+-- Non-superuser application role (NOBYPASSRLS) so FORCE ROW LEVEL SECURITY
+-- is actively enforced on every query from api-gateway and arq-worker.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vihallu_app') THEN
+        CREATE ROLE vihallu_app NOLOGIN NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+    END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO vihallu_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    tenants, users, api_keys, domain_policies, audit_logs, batch_jobs, usage_meters, feedback_pool
+    TO vihallu_app;
+GRANT EXECUTE ON FUNCTION app_current_tenant_id(), resolve_active_api_key(CHAR(64)) TO vihallu_app;
 
 COMMIT;

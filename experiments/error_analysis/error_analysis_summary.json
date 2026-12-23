@@ -1,0 +1,14 @@
+{
+  "source_predictions": "outputs/models/b0_tfidf_svm/p1_test_predictions.csv",
+  "total_samples": 1050,
+  "total_errors": 579,
+  "error_rate": 0.5514,
+  "long_context_word_threshold_p75": 208,
+  "bucket_counts": {
+    "INTRINSIC->NO": 73,
+    "EXTRINSIC->NO": 54,
+    "NO->EXTRINSIC": 101,
+    "INTRINSIC<->EXTRINSIC": 240,
+    "Context_dai": 159
+  }
+}
