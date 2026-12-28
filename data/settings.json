@@ -1,5 +1,5 @@
 {
-  "default_model": "b2_evidence",
+  "default_model": "v2_commercial",
   "auto_decision_threshold": 0.85,
   "enable_guardrails": true,
   "enable_long_doc_retrieval": true,

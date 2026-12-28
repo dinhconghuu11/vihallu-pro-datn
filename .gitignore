@@ -52,6 +52,7 @@ data/app.db-*
 
 # Intermediate Hugging Face Trainer checkpoints (keep outputs/models/*/best & final artifacts)
 outputs/**/checkpoint-*
+outputs/models_v2/
 
 # Node.js / Portal / TypeScript SDK build artifacts
 node_modules/

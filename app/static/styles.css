@@ -2910,6 +2910,10 @@ kbd {
   gap: 10px;
 }
 
+.mode-option-grid.mode-option-grid-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .mode-option {
   display: flex;
   align-items: flex-start;

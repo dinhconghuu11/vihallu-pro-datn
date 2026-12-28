@@ -212,7 +212,7 @@ function highlightMismatchNumbers(text, mismatchNumbers) {
 }
 
 let runtimeSettings = {
-  default_model: 'b2_evidence',
+  default_model: 'v2_commercial',
   auto_decision_threshold: 0.85,
   enable_guardrails: true,
   enable_long_doc_retrieval: true,
@@ -302,7 +302,7 @@ function syncModelOptions(selectEl, models, defaultModel) {
   if (!selectEl) return;
   const current = selectEl.value;
   selectEl.innerHTML = '';
-  const ordered = ['b2_evidence', 'b1_xlmr', 'b0_tfidf_svm'].filter((m) => models.includes(m));
+  const ordered = ['v2_commercial', 'b2_evidence', 'b1_xlmr', 'b0_tfidf_svm'].filter((m) => models.includes(m));
   models.forEach((m) => {
     if (!ordered.includes(m)) ordered.push(m);
   });
@@ -2020,6 +2020,35 @@ function renderComparisonView() {
       ? `Sau hiệu chuẩn Temperature Scaling trên P1 Dev: Full_B2 giữ nguyên P1 Test Macro-F1 = ${fmtMetric4(cal.macro_f1)} và giảm sai số hiệu chuẩn ECE xuống ${fmtMetric4(cal.ece)}.`
       : '';
   }
+
+  // Render RQ4 VietPS-Hallu (n=1000) if present
+  const rq4Card = $('comp-rq4-card');
+  const rq4Body = $('comp-rq4-tbody');
+  const rq4Data = comparisonData.rq4_vietps_n1000;
+  if (rq4Card && rq4Body && rq4Data) {
+    const modelsObj = rq4Data.models || rq4Data.results || rq4Data;
+    const rows = Object.entries(modelsObj || {}).filter(([, v]) => v && typeof v === 'object' && v.binary_macro_f1 !== undefined);
+    if (rows.length > 0) {
+      rq4Body.innerHTML = rows
+        .map(
+          ([mid, v]) => `
+            <tr>
+              <td><strong>${escapeHtml(mid)}</strong></td>
+              <td class="col-num">${Number(v.n_evaluated || 0).toLocaleString('vi-VN')}</td>
+              <td class="col-num"><strong>${fmtMetric4(v.binary_macro_f1)}</strong></td>
+              <td class="col-num">${fmtMetric4(v.hallucination_f1)}</td>
+              <td class="col-num">${fmtMetric4(v.hallucination_precision)}</td>
+              <td class="col-num">${fmtMetric4(v.hallucination_recall)}</td>
+              <td class="col-num">${fmtMetric4(v.accuracy)}</td>
+            </tr>
+          `,
+        )
+        .join('');
+      rq4Card.classList.remove('hidden');
+    } else {
+      rq4Card.classList.add('hidden');
+    }
+  }
 }
 
 async function loadModelComparison() {
@@ -2579,9 +2608,10 @@ function setVerifyTechDrawerOpen(open) {
 }
 
 const MODEL_FRIENDLY_NAME = {
-  b2_evidence: 'Chuẩn xác cao',
-  b1_xlmr: 'Cân bằng',
-  b0_tfidf_svm: 'Nhanh',
+  v2_commercial: 'Thương mại V2',
+  b2_evidence: 'Chuẩn xác cao (B2 V1)',
+  b1_xlmr: 'Cân bằng (B1 XLM-R)',
+  b0_tfidf_svm: 'Nhanh (B0 TF-IDF)',
 };
 
 function syncThresholdPresetChips(pct) {
@@ -2923,7 +2953,7 @@ async function resetSettingsToDefault() {
   btn.disabled = true;
   try {
     const defaults = {
-      default_model: 'b2_evidence',
+      default_model: 'v2_commercial',
       auto_decision_threshold: 0.85,
       enable_guardrails: true,
       enable_long_doc_retrieval: true,

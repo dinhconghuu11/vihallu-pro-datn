@@ -9,7 +9,26 @@ from typing import Any
 
 ROOT_DIR: Path = Path(__file__).resolve().parent.parent
 RUNTIME_SETTINGS_PATH: Path = ROOT_DIR / "data" / "settings.json"
-VALID_MODELS: tuple[str, ...] = ("b2_evidence", "b1_xlmr", "b0_tfidf_svm")
+MODELS_V2_DIR: Path = ROOT_DIR / "outputs" / "models_v2"
+VALID_MODELS: tuple[str, ...] = ("v2_commercial", "b2_evidence", "b1_xlmr", "b0_tfidf_svm")
+
+
+def is_v2_commercial_available(v2_dir: Path = MODELS_V2_DIR) -> bool:
+    """Check whether V2 Commercial best folds + meta bundle exist locally."""
+    if not (v2_dir / "meta_v2_bundle.joblib").exists():
+        return False
+    sum_a = v2_dir / "backbone_a_mdeberta" / "oof_summary.json"
+    if not sum_a.exists():
+        return False
+    bb_b_candidates = sorted(v2_dir.glob("backbone_b_*/oof_summary.json"))
+    if not bb_b_candidates:
+        return False
+    try:
+        a_dir = Path(json.loads(sum_a.read_text(encoding="utf-8")).get("best_fold_dir", ""))
+        b_dir = Path(json.loads(bb_b_candidates[0].read_text(encoding="utf-8")).get("best_fold_dir", ""))
+        return (a_dir / "config.json").exists() and (b_dir / "config.json").exists()
+    except Exception:
+        return False
 
 # Safe built-in defaults (RTX 3050 4GB VRAM, single-port local server)
 _DEFAULTS: dict[str, Any] = {
@@ -231,7 +250,7 @@ DEFAULT_ADMIN_EMAIL: str = settings.default_admin_email
 DEFAULT_ADMIN_PASSWORD: str = settings.default_admin_password
 
 RUNTIME_SETTINGS_DEFAULTS: dict[str, Any] = {
-    "default_model": DEFAULT_MODEL if DEFAULT_MODEL in VALID_MODELS else "b2_evidence",
+    "default_model": "v2_commercial" if is_v2_commercial_available() else (DEFAULT_MODEL if DEFAULT_MODEL in VALID_MODELS else "b2_evidence"),
     "auto_decision_threshold": round(float(HIGH_CONF_THRESHOLD), 2),
     "enable_guardrails": True,
     "enable_long_doc_retrieval": True,
@@ -294,17 +313,19 @@ def normalize_runtime_settings(
 
 
 def load_runtime_settings(path: Path = RUNTIME_SETTINGS_PATH) -> dict[str, Any]:
-    """Load `data/settings.json`, auto-creating defaults if missing."""
+    """Load `data/settings.json`, auto-creating defaults if missing & safely falling back if V2 absent."""
     if not path.exists():
         cfg = normalize_runtime_settings(None)
         save_runtime_settings(cfg, path=path)
-        return cfg
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return normalize_runtime_settings(raw if isinstance(raw, dict) else None)
-    except Exception:
-        cfg = normalize_runtime_settings(None)
-        return cfg
+    else:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            cfg = normalize_runtime_settings(raw if isinstance(raw, dict) else None)
+        except Exception:
+            cfg = normalize_runtime_settings(None)
+    if cfg.get("default_model") == "v2_commercial" and not is_v2_commercial_available():
+        cfg["default_model"] = "b2_evidence"
+    return cfg
 
 
 def save_runtime_settings(

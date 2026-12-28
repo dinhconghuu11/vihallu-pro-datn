@@ -1343,6 +1343,17 @@ class HallucinationService:
         self._nli_idx_map: tuple[int, int, int] = (0, 1, 2)  # (entailment, neutral, contradiction)
         self._nli_unavailable: bool = False
 
+        # Lazy-loaded V2 Commercial (Fast Commercial: Best Fold A + Best Fold B + Meta V2)
+        self.models_v2_dir: Path = self.models_dir.parent / "models_v2"
+        self._v2_bundle: dict[str, Any] | None = None
+        self._v2_device: str | None = None
+        self._v2_model_a: Any = None
+        self._v2_tok_a: Any = None
+        self._v2_model_b: Any = None
+        self._v2_tok_b: Any = None
+        self._v2_embedder: Any = None
+        self._v2_embedder_unavailable: bool = False
+
         # Tunable NLI guardrail thresholds
         self.nli_claim_conflict_threshold: float = NLI_CLAIM_CONFLICT_THRESHOLD
         self.nli_override_contradiction_threshold: float = NLI_OVERRIDE_CONTRADICTION_THRESHOLD
@@ -1361,15 +1372,33 @@ class HallucinationService:
         with self._lock:
             self.runtime_settings.update(rt)
 
+    def _resolve_v2_paths(self) -> tuple[Path, Path, Path] | None:
+        bundle_path = self.models_v2_dir / "meta_v2_bundle.joblib"
+        sum_a = self.models_v2_dir / "backbone_a_mdeberta" / "oof_summary.json"
+        if not bundle_path.exists() or not sum_a.exists():
+            return None
+        sum_b_list = sorted(self.models_v2_dir.glob("backbone_b_*/oof_summary.json"))
+        if not sum_b_list:
+            return None
+        try:
+            dir_a = Path(json.loads(sum_a.read_text(encoding="utf-8")).get("best_fold_dir", ""))
+            dir_b = Path(json.loads(sum_b_list[0].read_text(encoding="utf-8")).get("best_fold_dir", ""))
+            if (dir_a / "config.json").exists() and (dir_b / "config.json").exists():
+                return bundle_path, dir_a, dir_b
+        except Exception:
+            return None
+        return None
+
     def available_models(self) -> list[str]:
-        if not self.models_dir.exists():
-            return []
         found: list[str] = []
-        for child in sorted(self.models_dir.iterdir()):
-            if not child.is_dir():
-                continue
-            if (child / "model.joblib").exists() or (child / "best" / "config.json").exists():
-                found.append(child.name)
+        if self._resolve_v2_paths() is not None:
+            found.append("v2_commercial")
+        if self.models_dir.exists():
+            for child in sorted(self.models_dir.iterdir()):
+                if not child.is_dir():
+                    continue
+                if (child / "model.joblib").exists() or (child / "best" / "config.json").exists():
+                    found.append(child.name)
         return found
 
     def _resolve_device(self) -> str:
@@ -1385,8 +1414,32 @@ class HallucinationService:
             pass
         return "cpu"
 
+    def _release_v2_models(self) -> None:
+        """Unload V2 Commercial GPU encoders and reclaim CUDA VRAM immediately."""
+        for attr in ("_v2_model_a", "_v2_model_b"):
+            mod = getattr(self, attr, None)
+            if mod is not None:
+                try:
+                    mod.to("cpu")
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        self._v2_tok_a = None
+        self._v2_tok_b = None
+        self._v2_device = None
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                if hasattr(torch.cuda, "ipc_collect"):
+                    torch.cuda.ipc_collect()
+        except Exception:
+            pass
+
     def _release_gpu_model(self) -> None:
-        """Unload active GPU model and reclaim CUDA VRAM immediately."""
+        """Unload active GPU models and reclaim CUDA VRAM immediately."""
         if self._gpu_model is not None:
             try:
                 self._gpu_model.to("cpu")
@@ -1399,6 +1452,7 @@ class HallucinationService:
             self._gpu_tokenizer = None
         self._gpu_model_id = None
         self._gpu_device = None
+        self._release_v2_models()
         if self._nli_model is not None:
             try:
                 self._nli_model.to("cpu")
@@ -1441,7 +1495,9 @@ class HallucinationService:
             max_len, min_ctx = self._gpu_trunc_cfg
             return self._gpu_model, self._gpu_tokenizer, max_len, min_ctx
 
-        # Release previous encoder & free VRAM before loading a different model or device
+        # Release previous encoder (including V2 encoders) before loading a V1 encoder
+        if self._v2_model_a is not None or self._v2_model_b is not None:
+            self._release_v2_models()
         if self._gpu_model is not None:
             logger.info(
                 "Switching encoder %s (%s) -> %s (%s); releasing VRAM.",
@@ -1674,6 +1730,258 @@ class HallucinationService:
         temperature = float(bundle.get("temperature", 1.0))
         return apply_temperature_scaling(raw_probs, temperature)
 
+    def _ensure_v2_loaded(self, device: str) -> tuple[dict[str, Any], Any, Any, Any, Any]:
+        paths = self._resolve_v2_paths()
+        if paths is None:
+            raise FileNotFoundError("V2 Commercial artifacts not found in outputs/models_v2/.")
+        bundle_path, dir_a, dir_b = paths
+
+        if self._v2_bundle is None:
+            self._v2_bundle = joblib.load(bundle_path)
+
+        if self._v2_model_a is not None and self._v2_model_b is not None and self._v2_device == device:
+            return self._v2_bundle, self._v2_model_a, self._v2_tok_a, self._v2_model_b, self._v2_tok_b
+
+        # Free V1 GPU encoder first to stay comfortably inside 4GB VRAM
+        if self._gpu_model is not None:
+            self._release_gpu_model()
+        self._release_v2_models()
+
+        import torch
+        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+        bf16_ok = device == "cuda" and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+
+        tok_a = AutoTokenizer.from_pretrained(str(dir_a), local_files_only=True)
+        mod_a = AutoModelForSequenceClassification.from_pretrained(str(dir_a), local_files_only=True).eval()
+        if device == "cuda":
+            mod_a = mod_a.to(dtype=torch.bfloat16 if bf16_ok else torch.float32, device="cuda")
+
+        tok_b = AutoTokenizer.from_pretrained(str(dir_b), local_files_only=True)
+        mod_b = AutoModelForSequenceClassification.from_pretrained(str(dir_b), local_files_only=True).eval()
+        if device == "cuda":
+            mod_b = mod_b.to(dtype=torch.float16, device="cuda")
+
+        self._v2_model_a = mod_a
+        self._v2_tok_a = tok_a
+        self._v2_model_b = mod_b
+        self._v2_tok_b = tok_b
+        self._v2_device = device
+        return self._v2_bundle, mod_a, tok_a, mod_b, tok_b
+
+    def _run_hf_logits(
+        self,
+        model: Any,
+        tokenizer: Any,
+        contexts: list[str],
+        prompts: list[str],
+        responses: list[str],
+        *,
+        device: str,
+        use_bf16: bool = False,
+        use_fp16: bool = False,
+    ) -> np.ndarray:
+        import torch
+
+        pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
+        encoded_items = [
+            smart_truncate_pair(tokenizer, c, p, r, max_length=512, min_context_tokens=220)
+            for c, p, r in zip(contexts, prompts, responses)
+        ]
+        batch_size = max(1, self.cfg.gpu_batch_size if device == "cuda" else 8)
+        id2label = getattr(model.config, "id2label", {}) or {}
+        label_to_col = {str(v).strip().lower(): int(k) for k, v in id2label.items()}
+        col_order = [label_to_col.get(lbl, idx) for idx, lbl in enumerate(LABELS)]
+
+        chunks: list[np.ndarray] = []
+        with torch.inference_mode():
+            for start in range(0, len(encoded_items), batch_size):
+                chunk = encoded_items[start : start + batch_size]
+                chunk_max = max(len(x["input_ids"]) for x in chunk)
+                input_ids = [x["input_ids"] + [pad_id] * (chunk_max - len(x["input_ids"])) for x in chunk]
+                attn = [x["attention_mask"] + [0] * (chunk_max - len(x["attention_mask"])) for x in chunk]
+                ids_t = torch.tensor(input_ids, dtype=torch.long, device=device)
+                attn_t = torch.tensor(attn, dtype=torch.long, device=device)
+                if device == "cuda" and (use_bf16 or use_fp16):
+                    dt = torch.bfloat16 if use_bf16 else torch.float16
+                    with torch.amp.autocast("cuda", dtype=dt):
+                        logits = model(input_ids=ids_t, attention_mask=attn_t).logits
+                else:
+                    logits = model(input_ids=ids_t, attention_mask=attn_t).logits
+                chunks.append(logits.float().cpu().numpy()[:, col_order])
+        return np.vstack(chunks) if chunks else np.zeros((0, 3), dtype=np.float32)
+
+    @staticmethod
+    def _lcs_len_bounded(a: list[str], b: list[str]) -> int:
+        if not a or not b:
+            return 0
+        a = a[:120]
+        b = b[:240]
+        prev = [0] * (len(b) + 1)
+        for ta in a:
+            curr = [0] * (len(b) + 1)
+            for j, tb in enumerate(b, start=1):
+                curr[j] = prev[j - 1] + 1 if ta == tb else (prev[j] if prev[j] >= curr[j - 1] else curr[j - 1])
+            prev = curr
+        return prev[-1]
+
+    def _predict_v2_commercial(
+        self,
+        contexts: list[str],
+        prompts: list[str],
+        responses: list[str],
+        sym_list: list[dict[str, Any]],
+        all_claims: list[list[dict[str, Any]]],
+        *,
+        device: str,
+    ) -> np.ndarray:
+        import torch
+
+        bundle, mod_a, tok_a, mod_b, tok_b = self._ensure_v2_loaded(device)
+        bf16_ok = device == "cuda" and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+
+        logits_a = self._run_hf_logits(mod_a, tok_a, contexts, prompts, responses, device=device, use_bf16=bf16_ok, use_fp16=False)
+        logits_b = self._run_hf_logits(mod_b, tok_b, contexts, prompts, responses, device=device, use_bf16=False, use_fp16=(device == "cuda"))
+
+        def _softmax_np(lg: np.ndarray) -> np.ndarray:
+            shifted = lg - np.max(lg, axis=1, keepdims=True)
+            ex = np.exp(shifted)
+            return ex / np.clip(np.sum(ex, axis=1, keepdims=True), 1e-12, None)
+
+        pa = _softmax_np(logits_a)
+        pb = _softmax_np(logits_b)
+
+        # Optional CPU E5 embedder for sentence cosine similarity (0 MB VRAM)
+        if self._v2_embedder is None and not self._v2_embedder_unavailable:
+            try:
+                from sentence_transformers import SentenceTransformer
+
+                self._v2_embedder = SentenceTransformer(
+                    "intfloat/multilingual-e5-small", device="cpu", local_files_only=True
+                )
+            except Exception:
+                self._v2_embedder_unavailable = True
+
+        # Batch E5 similarity for all claims on CPU
+        e5_pairs: list[tuple[str, str]] = []
+        e5_owners: list[int] = []
+        for idx, claims in enumerate(all_claims):
+            for c in claims:
+                ev = str(c.get("evidence") or "").strip() or contexts[idx][:400]
+                cl = str(c.get("claim") or "").strip()
+                if ev and cl:
+                    e5_pairs.append((ev, cl))
+                    e5_owners.append(idx)
+
+        min_cos_arr = np.full(len(contexts), 0.5, dtype=np.float32)
+        mean_cos_arr = np.full(len(contexts), 0.5, dtype=np.float32)
+        if e5_pairs and self._v2_embedder is not None:
+            emb_p = self._v2_embedder.encode([f"passage: {p}" for p, _ in e5_pairs], batch_size=32, normalize_embeddings=True, show_progress_bar=False)
+            emb_h = self._v2_embedder.encode([f"query: {h}" for _, h in e5_pairs], batch_size=32, normalize_embeddings=True, show_progress_bar=False)
+            sims = np.sum(emb_p * emb_h, axis=1)
+            by_owner: dict[int, list[float]] = {}
+            for j, sv in enumerate(sims):
+                by_owner.setdefault(e5_owners[j], []).append(float(sv))
+            for owner, vals in by_owner.items():
+                min_cos_arr[owner] = min(vals)
+                mean_cos_arr[owner] = float(np.mean(vals))
+
+        feat_cols: list[str] = list(bundle["feature_columns"])
+        rows: list[list[float]] = []
+        for idx in range(len(contexts)):
+            p_a = np.clip(pa[idx], 1e-6, 1.0 - 1e-6)
+            p_b = np.clip(pb[idx], 1e-6, 1.0 - 1e-6)
+            lo_a = np.log(p_a / (1.0 - p_a))
+            lo_b = np.log(p_b / (1.0 - p_b))
+            ent_a = float(-np.sum(p_a * np.log(p_a)))
+            ent_b = float(-np.sum(p_b * np.log(p_b)))
+            sa = np.sort(pa[idx])
+            sb = np.sort(pb[idx])
+            m_ab = 0.5 * (pa[idx] + pb[idx])
+            js_ab = float(
+                0.5 * np.sum(np.clip(pa[idx], 1e-7, 1.0) * np.log(np.clip(pa[idx], 1e-7, 1.0) / np.clip(m_ab, 1e-7, 1.0)))
+                + 0.5 * np.sum(np.clip(pb[idx], 1e-7, 1.0) * np.log(np.clip(pb[idx], 1e-7, 1.0) / np.clip(m_ab, 1e-7, 1.0)))
+            )
+            l1_ab = float(np.sum(np.abs(pa[idx] - pb[idx])))
+
+            claims = all_claims[idx]
+            sym = sym_list[idx]
+            ctx = contexts[idx]
+            rsp = responses[idx]
+            mismatch_cnt = sum(len(c.get("mismatch_numbers") or []) for c in claims)
+            ctx_toks = _tokenize_words(ctx)
+            rsp_toks = _tokenize_words(rsp)
+            ctx_content = {t for t in ctx_toks if t not in _VN_STOPWORDS}
+            rsp_content = [t for t in rsp_toks if t not in _VN_STOPWORDS]
+            novel_content_ratio = sum(1 for t in rsp_content if t not in ctx_content) / max(1, len(rsp_content))
+            novel_ent_ratio = len(sym.get("unmatched_entities") or []) / max(1, len(rsp_content))
+            num_novel_ratio = max(0.0, 1.0 - float(sym.get("number_overlap_ratio", 1.0)))
+            len_ratio = len(rsp_toks) / max(1, len(ctx_toks))
+            rouge_l_prec = self._lcs_len_bounded(rsp_toks, ctx_toks) / max(1, len(rsp_toks))
+
+            cons = [float(c["nli_contradiction"]) for c in claims if c.get("nli_contradiction") is not None]
+            ents = [float(c["nli_entailment"]) for c in claims if c.get("nli_entailment") is not None]
+
+            fmap: dict[str, float] = {
+                "ba_p_no": float(pa[idx, 0]),
+                "ba_p_int": float(pa[idx, 1]),
+                "ba_p_ext": float(pa[idx, 2]),
+                "ba_lo_no": float(lo_a[0]),
+                "ba_lo_int": float(lo_a[1]),
+                "ba_lo_ext": float(lo_a[2]),
+                "ba_entropy": ent_a,
+                "ba_margin": float(sa[-1] - sa[-2]),
+                "bb_p_no": float(pb[idx, 0]),
+                "bb_p_int": float(pb[idx, 1]),
+                "bb_p_ext": float(pb[idx, 2]),
+                "bb_lo_no": float(lo_b[0]),
+                "bb_lo_int": float(lo_b[1]),
+                "bb_lo_ext": float(lo_b[2]),
+                "bb_entropy": ent_b,
+                "bb_margin": float(sb[-1] - sb[-2]),
+                "js_div_ab": js_ab,
+                "l1_diff_ab": l1_ab,
+                "num_mismatch_count": float(mismatch_cnt),
+                "num_novel_ratio": float(num_novel_ratio),
+                "percent_mismatch": float(bool(sym.get("numeric_mismatch")) and ("%" in rsp or "phần trăm" in rsp.lower())),
+                "year_date_mismatch": float(bool(sym.get("date_mismatch"))),
+                "negation_polarity_flip": float(bool(sym.get("negation_flip"))),
+                "novel_entity_ratio": float(novel_ent_ratio),
+                "novel_content_token_ratio": float(novel_content_ratio),
+                "length_ratio": float(len_ratio),
+                "rouge_l_precision": float(rouge_l_prec),
+                "claim_max_contradiction": max(cons) if cons else 0.0,
+                "claim_mean_contradiction": float(np.mean(cons)) if cons else 0.0,
+                "claim_min_entailment": min(ents) if ents else 0.5,
+                "claim_min_cosine_sim": float(min_cos_arr[idx]),
+                "claim_mean_cosine_sim": float(mean_cos_arr[idx]),
+            }
+            rows.append([fmap.get(col, 0.0) for col in feat_cols])
+
+        X = np.asarray(rows, dtype=np.float32)
+        meta_name = str(bundle.get("best_meta_name", "M3_lightgbm"))
+        w_a = float(bundle.get("weight_a", 0.5))
+        m1_lg = w_a * logits_a + (1.0 - w_a) * logits_b
+        if meta_name == "M1_weighted_blend":
+            raw_lg = m1_lg
+        elif meta_name == "M2_logreg":
+            X_sc = bundle["scaler"].transform(X)
+            raw_lg = np.log(np.clip(bundle["m2_logreg"].predict_proba(X_sc), 1e-7, 1.0))
+        elif meta_name == "M3_lightgbm":
+            raw_lg = np.log(np.clip(bundle["m3_lightgbm"].predict_proba(X), 1e-7, 1.0))
+        else:
+            m3_lg = np.log(np.clip(bundle["m3_lightgbm"].predict_proba(X), 1e-7, 1.0))
+            alpha = float(bundle.get("alpha_m1", 0.5))
+            raw_lg = alpha * m1_lg + (1.0 - alpha) * m3_lg
+
+        temp = float(bundle.get("temperature", 1.0))
+        probs = _softmax_np(raw_lg / max(0.05, temp))
+        if bundle.get("multipliers_applied") and bundle.get("class_multipliers"):
+            mult = np.asarray(bundle["class_multipliers"], dtype=np.float64).reshape(1, 3)
+            probs = probs * mult
+            probs = probs / np.clip(probs.sum(axis=1, keepdims=True), 1e-12, None)
+        return np.asarray(probs, dtype=np.float64)
+
     def _run_with_fallback(
         self,
         requested_model: str,
@@ -1682,6 +1990,7 @@ class HallucinationService:
         responses: list[str],
         sym_list: list[dict[str, Any]],
         sim_nli_list: list[dict[str, float]],
+        all_claims: list[list[dict[str, Any]]] | None = None,
     ) -> tuple[str, str, np.ndarray, dict[str, Any] | None]:
         """Run inference with explicit VRAM protection & fallback chain."""
         target_device = self._resolve_device()
@@ -1689,6 +1998,37 @@ class HallucinationService:
         if requested_model == "b0_tfidf_svm":
             probs = self._predict_b0(contexts, prompts, responses, model_id="b0_tfidf_svm")
             return "b0_tfidf_svm", "cpu", probs, None
+
+        if requested_model == "v2_commercial":
+            try:
+                probs = self._predict_v2_commercial(
+                    contexts, prompts, responses, sym_list, all_claims or [[] for _ in contexts], device=target_device
+                )
+                return "v2_commercial", target_device, probs, None
+            except Exception as exc:
+                reason = f"{type(exc).__name__}: {exc}"
+                logger.warning("v2_commercial failed (%s); clearing VRAM and falling back to b2_evidence.", reason)
+                self._release_gpu_model()
+                fb_device = "cpu" if _is_gpu_error(exc) else target_device
+                try:
+                    probs = self._predict_b2(
+                        contexts, prompts, responses, sym_list, sim_nli_list, device=fb_device
+                    )
+                    return (
+                        "b2_evidence",
+                        fb_device,
+                        probs,
+                        {"from": "v2_commercial", "to": "b2_evidence", "reason": reason},
+                    )
+                except Exception as exc2:
+                    self._release_gpu_model()
+                    probs = self._predict_b0(contexts, prompts, responses)
+                    return (
+                        "b0_tfidf_svm",
+                        "cpu",
+                        probs,
+                        {"from": "v2_commercial", "to": "b0_tfidf_svm", "reason": f"{reason} | {exc2}"},
+                    )
 
         if requested_model == "b2_evidence":
             try:
@@ -1846,7 +2186,7 @@ class HallucinationService:
                         logger.warning("Claim-level NLI scoring skipped (%s: %s).", type(exc).__name__, exc)
 
             used_model, used_device, probs_mat, fallback_info = self._run_with_fallback(
-                requested, focused_contexts, prompts, responses, sym_list, sim_nli_list
+                requested, focused_contexts, prompts, responses, sym_list, sim_nli_list, all_claims=all_claims
             )
 
         total_ms = (time.perf_counter() - t0) * 1000.0

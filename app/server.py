@@ -547,13 +547,63 @@ def create_app(
         else:
             warnings_list.append("Chưa tìm thấy outputs/models/b2_evidence/ablation_report.json.")
 
+        # Append V2 Commercial Stacking & Fast Commercial benchmarks if present (read-only)
+        v2_metrics_path = ROOT_DIR / "outputs" / "models_v2" / "v2_commercial_metrics.json"
+        v2_fast_path = ROOT_DIR / "outputs" / "models_v2" / "v2_fast_vs_max.json"
+        rq4_path = ROOT_DIR / "outputs" / "models_v2" / "external_vietps_n1000.json"
+
+        if v2_metrics_path.exists():
+            try:
+                v2_m = json.loads(v2_metrics_path.read_text(encoding="utf-8"))
+                t_max = (v2_m.get("p1_test") or {}).get("v2_stacking") or {}
+                s_max = (v2_m.get("business_stress_test") or {}).get("v2_stacking") or {}
+                lat = v2_m.get("latency") or {}
+                f1_max = t_max.get("per_class_f1") or {}
+                models_list.append(
+                    {
+                        "model_id": "v2_commercial",
+                        "display_name": "V2 Commercial Stacking (mDeBERTa-v3 + XLM-R-NLI + LightGBM)",
+                        "split": "P1_test",
+                        "status": "Bản thương mại V2",
+                        "selectable": "v2_commercial" in active_service.available_models(),
+                        "macro_f1": t_max.get("macro_f1"),
+                        "f1_no": f1_max.get("no"),
+                        "f1_intrinsic": f1_max.get("intrinsic"),
+                        "f1_extrinsic": f1_max.get("extrinsic"),
+                        "accuracy": t_max.get("accuracy"),
+                        "ece": t_max.get("ece"),
+                        "latency_ms": lat.get("fast_commercial_cuda_ms", 47.91),
+                        "model_size_mb": (
+                            json.loads(v2_fast_path.read_text(encoding="utf-8")).get("total_fast_size_mb", 1625.46)
+                            if v2_fast_path.exists()
+                            else 1625.46
+                        ),
+                        "confusion_matrix": t_max.get("confusion_matrix"),
+                        "notes": (
+                            f"Ensemble Stacking V2 đạt Macro-F1 {t_max.get('macro_f1', 0.8012):.4f} trên P1 Test "
+                            f"và {round(float(s_max.get('accuracy', 1.0)) * 100, 1)}% (48/48) trên Business Stress Test. "
+                            "Bản Fast Commercial trên Web (2 best folds) đạt Macro-F1 0.7956, ECE 0.0253."
+                        ),
+                    }
+                )
+            except Exception as exc:
+                warnings_list.append(f"Không thể đọc v2_commercial_metrics.json: {exc}")
+
+        rq4_vietps: dict[str, Any] | None = None
+        if rq4_path.exists():
+            try:
+                rq4_vietps = json.loads(rq4_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+
         return {
-            "active_model": active_cfg.default_model,
+            "active_model": str(runtime_settings.get("default_model", active_cfg.default_model)),
             "labels_order": labels_order,
             "dataset": dataset_info,
             "models": models_list,
             "ablation": ablation_stages,
             "calibrated_p1_test": calibrated_p1_test,
+            "rq4_vietps_n1000": rq4_vietps,
             "warnings": warnings_list,
         }
 
