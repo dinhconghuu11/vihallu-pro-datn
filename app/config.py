@@ -10,23 +10,61 @@ from typing import Any
 ROOT_DIR: Path = Path(__file__).resolve().parent.parent
 RUNTIME_SETTINGS_PATH: Path = ROOT_DIR / "data" / "settings.json"
 MODELS_V2_DIR: Path = ROOT_DIR / "outputs" / "models_v2"
+MODELS_V1_DIR: Path = ROOT_DIR / "outputs" / "models"
+MIN_SAFETENSORS_BYTES: int = 50 * 1024 * 1024  # 50 MB (reject 135-byte Git LFS pointer files)
 VALID_MODELS: tuple[str, ...] = ("v2_commercial", "b2_evidence", "b1_xlmr", "b0_tfidf_svm")
 
 
+def has_real_safetensors(model_dir: Path, *, min_bytes: int = MIN_SAFETENSORS_BYTES) -> bool:
+    """Return True only when `model.safetensors` exists and is > 50 MB (not a Git LFS pointer)."""
+    sf_path = model_dir / "model.safetensors"
+    try:
+        return sf_path.is_file() and sf_path.stat().st_size > min_bytes
+    except OSError:
+        return False
+
+
+def _resolve_repo_path(raw: str | Path) -> Path:
+    p = Path(raw)
+    if p.is_absolute() or p.exists():
+        return p
+    return ROOT_DIR / p
+
+
+def is_b1_xlmr_available(models_dir: Path = MODELS_V1_DIR) -> bool:
+    """Check whether `b1_xlmr/best` has config.json and a real >50 MB `model.safetensors`."""
+    best_dir = models_dir / "b1_xlmr" / "best"
+    return (best_dir / "config.json").is_file() and has_real_safetensors(best_dir)
+
+
+def is_b2_evidence_available(models_dir: Path = MODELS_V1_DIR) -> bool:
+    """Check whether `b2_evidence` bundle and its underlying `b1_xlmr` safetensors are real."""
+    return (models_dir / "b2_evidence" / "model.joblib").is_file() and is_b1_xlmr_available(models_dir)
+
+
 def is_v2_commercial_available(v2_dir: Path = MODELS_V2_DIR) -> bool:
-    """Check whether V2 Commercial best folds + meta bundle exist locally."""
-    if not (v2_dir / "meta_v2_bundle.joblib").exists():
+    """Check whether V2 Commercial meta bundle + both best folds have real >50 MB safetensors."""
+    if not (v2_dir / "meta_v2_bundle.joblib").is_file():
         return False
     sum_a = v2_dir / "backbone_a_mdeberta" / "oof_summary.json"
-    if not sum_a.exists():
+    if not sum_a.is_file():
         return False
     bb_b_candidates = sorted(v2_dir.glob("backbone_b_*/oof_summary.json"))
     if not bb_b_candidates:
         return False
     try:
-        a_dir = Path(json.loads(sum_a.read_text(encoding="utf-8")).get("best_fold_dir", ""))
-        b_dir = Path(json.loads(bb_b_candidates[0].read_text(encoding="utf-8")).get("best_fold_dir", ""))
-        return (a_dir / "config.json").exists() and (b_dir / "config.json").exists()
+        raw_a = json.loads(sum_a.read_text(encoding="utf-8")).get("best_fold_dir", "")
+        raw_b = json.loads(bb_b_candidates[0].read_text(encoding="utf-8")).get("best_fold_dir", "")
+        if not raw_a or not raw_b:
+            return False
+        a_dir = _resolve_repo_path(raw_a)
+        b_dir = _resolve_repo_path(raw_b)
+        return (
+            (a_dir / "config.json").is_file()
+            and has_real_safetensors(a_dir)
+            and (b_dir / "config.json").is_file()
+            and has_real_safetensors(b_dir)
+        )
     except Exception:
         return False
 
@@ -312,8 +350,18 @@ def normalize_runtime_settings(
     }
 
 
+def _pick_fallback_default_model() -> str:
+    if is_v2_commercial_available():
+        return "v2_commercial"
+    if is_b2_evidence_available():
+        return "b2_evidence"
+    if is_b1_xlmr_available():
+        return "b1_xlmr"
+    return "b0_tfidf_svm"
+
+
 def load_runtime_settings(path: Path = RUNTIME_SETTINGS_PATH) -> dict[str, Any]:
-    """Load `data/settings.json`, auto-creating defaults if missing & safely falling back if V2 absent."""
+    """Load `data/settings.json`, auto-creating defaults if missing & safely falling back if weights absent."""
     if not path.exists():
         cfg = normalize_runtime_settings(None)
         save_runtime_settings(cfg, path=path)
@@ -323,8 +371,13 @@ def load_runtime_settings(path: Path = RUNTIME_SETTINGS_PATH) -> dict[str, Any]:
             cfg = normalize_runtime_settings(raw if isinstance(raw, dict) else None)
         except Exception:
             cfg = normalize_runtime_settings(None)
-    if cfg.get("default_model") == "v2_commercial" and not is_v2_commercial_available():
-        cfg["default_model"] = "b2_evidence"
+    dm = cfg.get("default_model")
+    if dm == "v2_commercial" and not is_v2_commercial_available():
+        cfg["default_model"] = _pick_fallback_default_model()
+    elif dm == "b2_evidence" and not is_b2_evidence_available():
+        cfg["default_model"] = _pick_fallback_default_model()
+    elif dm == "b1_xlmr" and not is_b1_xlmr_available():
+        cfg["default_model"] = _pick_fallback_default_model()
     return cfg
 
 

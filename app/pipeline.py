@@ -30,7 +30,12 @@ from typing import Any, Sequence
 import joblib
 import numpy as np
 
-from app.config import AppConfig, settings as default_settings
+from app.config import (
+    AppConfig,
+    ROOT_DIR,
+    has_real_safetensors,
+    settings as default_settings,
+)
 
 logger = logging.getLogger("veriground.pipeline")
 
@@ -1375,15 +1380,28 @@ class HallucinationService:
     def _resolve_v2_paths(self) -> tuple[Path, Path, Path] | None:
         bundle_path = self.models_v2_dir / "meta_v2_bundle.joblib"
         sum_a = self.models_v2_dir / "backbone_a_mdeberta" / "oof_summary.json"
-        if not bundle_path.exists() or not sum_a.exists():
+        if not bundle_path.is_file() or not sum_a.is_file():
             return None
         sum_b_list = sorted(self.models_v2_dir.glob("backbone_b_*/oof_summary.json"))
         if not sum_b_list:
             return None
         try:
-            dir_a = Path(json.loads(sum_a.read_text(encoding="utf-8")).get("best_fold_dir", ""))
-            dir_b = Path(json.loads(sum_b_list[0].read_text(encoding="utf-8")).get("best_fold_dir", ""))
-            if (dir_a / "config.json").exists() and (dir_b / "config.json").exists():
+            raw_a = json.loads(sum_a.read_text(encoding="utf-8")).get("best_fold_dir", "")
+            raw_b = json.loads(sum_b_list[0].read_text(encoding="utf-8")).get("best_fold_dir", "")
+            if not raw_a or not raw_b:
+                return None
+            dir_a = Path(raw_a)
+            if not dir_a.is_absolute() and not dir_a.exists():
+                dir_a = ROOT_DIR / dir_a
+            dir_b = Path(raw_b)
+            if not dir_b.is_absolute() and not dir_b.exists():
+                dir_b = ROOT_DIR / dir_b
+            if (
+                (dir_a / "config.json").is_file()
+                and has_real_safetensors(dir_a)
+                and (dir_b / "config.json").is_file()
+                and has_real_safetensors(dir_b)
+            ):
                 return bundle_path, dir_a, dir_b
         except Exception:
             return None
@@ -1394,11 +1412,27 @@ class HallucinationService:
         if self._resolve_v2_paths() is not None:
             found.append("v2_commercial")
         if self.models_dir.exists():
+            b1_best = self.models_dir / "b1_xlmr" / "best"
+            b1_ready = (b1_best / "config.json").is_file() and has_real_safetensors(b1_best)
             for child in sorted(self.models_dir.iterdir()):
                 if not child.is_dir():
                     continue
-                if (child / "model.joblib").exists() or (child / "best" / "config.json").exists():
-                    found.append(child.name)
+                if child.name == "b0_tfidf_svm":
+                    if (child / "model.joblib").is_file():
+                        found.append(child.name)
+                elif child.name == "b1_xlmr":
+                    if b1_ready:
+                        found.append(child.name)
+                elif child.name == "b2_evidence":
+                    # b2_evidence requires real b1_xlmr safetensors (not a 135-byte Git LFS pointer)
+                    if (child / "model.joblib").is_file() and b1_ready:
+                        found.append(child.name)
+                else:
+                    best_dir = child / "best"
+                    if (best_dir / "config.json").is_file() and has_real_safetensors(best_dir):
+                        found.append(child.name)
+                    elif (child / "model.joblib").is_file():
+                        found.append(child.name)
         return found
 
     def _resolve_device(self) -> str:
@@ -2093,7 +2127,9 @@ class HallucinationService:
         requested = (model_id or self.cfg.default_model).strip()
         avail = set(self.available_models())
         if requested not in avail:
-            if self.cfg.default_model in avail:
+            if "v2_commercial" in avail:
+                requested = "v2_commercial"
+            elif self.cfg.default_model in avail:
                 requested = self.cfg.default_model
             elif "b0_tfidf_svm" in avail:
                 requested = "b0_tfidf_svm"
