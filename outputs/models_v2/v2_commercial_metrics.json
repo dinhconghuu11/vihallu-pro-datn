@@ -1,0 +1,878 @@
+{
+  "stage0_audit": {
+    "p1_train_raw_rows": 4900,
+    "removed_leak_rows": 0,
+    "p1_train_clean_base_rows": 4900,
+    "hardneg_intrinsic_rows": 441,
+    "hardneg_extrinsic_rows": 441,
+    "train_v2_total_rows": 5782,
+    "augment_ratio_pct": 18.0,
+    "label_distribution": {
+      "intrinsic": 2155,
+      "extrinsic": 2055,
+      "no": 1572
+    },
+    "unique_groups": 2704,
+    "overlap_with_dev_test_stress": 0
+  },
+  "smoke_test": {
+    "passed": true,
+    "config": "bf16_adafactor_bs2",
+    "optim": "adafactor",
+    "bf16": true,
+    "train_batch_size": 2,
+    "grad_accum": 8,
+    "loss": 1.20387,
+    "peak_vram_gb": 0.983,
+    "sec_per_step": 8.037,
+    "est_5fold_hours": 12.95,
+    "est_3fold_hours": 6.51,
+    "chosen_folds_backbone_a": 3
+  },
+  "v1_baseline": {
+    "p1_test_frozen": {
+      "n_samples": 1050,
+      "macro_f1": 0.7906,
+      "accuracy": 0.7895,
+      "per_class_f1": {
+        "no": 0.8496,
+        "intrinsic": 0.7544,
+        "extrinsic": 0.7679
+      },
+      "confusion_matrix": [
+        [
+          288,
+          34,
+          14
+        ],
+        [
+          28,
+          278,
+          61
+        ],
+        [
+          26,
+          58,
+          263
+        ]
+      ],
+      "labels_order": [
+        "no",
+        "intrinsic",
+        "extrinsic"
+      ],
+      "ece": 0.0303
+    },
+    "p1_dev_frozen": {
+      "n_samples": 1050,
+      "macro_f1": 0.7758,
+      "accuracy": 0.7752,
+      "per_class_f1": {
+        "no": 0.8329,
+        "intrinsic": 0.7235,
+        "extrinsic": 0.771
+      },
+      "confusion_matrix": [
+        [
+          289,
+          33,
+          15
+        ],
+        [
+          45,
+          259,
+          63
+        ],
+        [
+          23,
+          57,
+          266
+        ]
+      ],
+      "labels_order": [
+        "no",
+        "intrinsic",
+        "extrinsic"
+      ],
+      "ece": 0.0264
+    },
+    "p1_test_v1a_prod": {
+      "n": 1050,
+      "macro_f1": 0.7889,
+      "accuracy": 0.7876,
+      "f1_per_label": {
+        "no": 0.8356,
+        "intrinsic": 0.765,
+        "extrinsic": 0.766
+      },
+      "missed_hallucination_count": 50,
+      "missed_hallucination_rate": 0.07,
+      "false_alarm_count": 59,
+      "false_alarm_rate": 0.1756,
+      "baseline_macro_f1": 0.7906,
+      "delta_vs_baseline": -0.0017,
+      "override_counts": {
+        "long_doc": 208,
+        "semantic": 5,
+        "numeric": 4
+      },
+      "total_eval_sec": 115.96
+    },
+    "business_stress_v1a_prod": {
+      "n": 48,
+      "macro_f1": 1.0,
+      "accuracy": 1.0,
+      "f1_per_label": {
+        "no": 1.0,
+        "intrinsic": 1.0,
+        "extrinsic": 1.0
+      },
+      "missed_hallucination_count": 0,
+      "missed_hallucination_rate": 0.0,
+      "false_alarm_count": 0,
+      "false_alarm_rate": 0.0,
+      "latency_ms": {
+        "p50": 116.93,
+        "p95": 136.9,
+        "mean": 119.29
+      },
+      "accuracy_by_case_type": {
+        "bia_them_dieu_khoan": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "doi_nghia_khong_so": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "doi_so": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "trung_thuc": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        }
+      },
+      "accuracy_by_group": {
+        "bia_them_dieu_khoan": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "doi_nghia_khong_so": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "doi_so": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "long_doc_gt350": {
+          "correct": 16,
+          "total": 16,
+          "accuracy": 1.0
+        },
+        "trung_thuc": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        }
+      },
+      "accuracy_by_domain": {
+        "CSKH/Bảo hành": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "Kỹ thuật": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "Pháp lý": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        },
+        "Tài chính": {
+          "correct": 12,
+          "total": 12,
+          "accuracy": 1.0
+        }
+      },
+      "failed_samples": []
+    }
+  },
+  "backbones": {
+    "A": {
+      "tag": "backbone_a_mdeberta",
+      "model_name": "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7",
+      "n_splits": 3,
+      "oof_metrics": {
+        "n": 5782,
+        "macro_f1": 0.7084,
+        "accuracy": 0.7093,
+        "per_class_f1": {
+          "no": 0.6771,
+          "intrinsic": 0.6524,
+          "extrinsic": 0.7958
+        },
+        "ece": 0.0458,
+        "confusion_matrix": [
+          [
+            1056,
+            446,
+            70
+          ],
+          [
+            408,
+            1434,
+            313
+          ],
+          [
+            83,
+            361,
+            1611
+          ]
+        ]
+      },
+      "dev_metrics": {
+        "n": 1050,
+        "macro_f1": 0.7217,
+        "accuracy": 0.7171,
+        "per_class_f1": {
+          "no": 0.7417,
+          "intrinsic": 0.6609,
+          "extrinsic": 0.7625
+        },
+        "ece": 0.0358,
+        "confusion_matrix": [
+          [
+            234,
+            93,
+            10
+          ],
+          [
+            47,
+            267,
+            53
+          ],
+          [
+            13,
+            81,
+            252
+          ]
+        ]
+      },
+      "best_fold_dir": "C:\\DATN CGIANG\\outputs\\models_v2\\backbone_a_mdeberta\\fold_1\\best"
+    },
+    "B": {
+      "tag": "backbone_b_xlmr_nli",
+      "model_name": "symanto/xlm-roberta-base-snli-mnli-anli-xnli",
+      "n_splits": 3,
+      "oof_metrics": {
+        "n": 5782,
+        "macro_f1": 0.7689,
+        "accuracy": 0.7679,
+        "per_class_f1": {
+          "no": 0.7664,
+          "intrinsic": 0.7259,
+          "extrinsic": 0.8144
+        },
+        "ece": 0.078,
+        "confusion_matrix": [
+          [
+            1206,
+            306,
+            60
+          ],
+          [
+            285,
+            1586,
+            284
+          ],
+          [
+            84,
+            323,
+            1648
+          ]
+        ]
+      },
+      "dev_metrics": {
+        "n": 1050,
+        "macro_f1": 0.7655,
+        "accuracy": 0.7629,
+        "per_class_f1": {
+          "no": 0.8073,
+          "intrinsic": 0.716,
+          "extrinsic": 0.7731
+        },
+        "ece": 0.0795,
+        "confusion_matrix": [
+          [
+            266,
+            61,
+            10
+          ],
+          [
+            36,
+            276,
+            55
+          ],
+          [
+            20,
+            67,
+            259
+          ]
+        ]
+      },
+      "best_fold_dir": "C:\\DATN CGIANG\\outputs\\models_v2\\backbone_b_xlmr_nli\\fold_0\\best"
+    }
+  },
+  "meta_v2": {
+    "best_meta_name": "M3_lightgbm",
+    "temperature": 1.0809,
+    "class_multipliers": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "multipliers_applied": false,
+    "recommended_auto_threshold": 0.85,
+    "dev_selective_curve": [
+      {
+        "threshold": 0.65,
+        "coverage": 0.7933,
+        "auto_count": 833,
+        "selective_accuracy": 0.8583
+      },
+      {
+        "threshold": 0.7,
+        "coverage": 0.7295,
+        "auto_count": 766,
+        "selective_accuracy": 0.8668
+      },
+      {
+        "threshold": 0.75,
+        "coverage": 0.6648,
+        "auto_count": 698,
+        "selective_accuracy": 0.8739
+      },
+      {
+        "threshold": 0.8,
+        "coverage": 0.5657,
+        "auto_count": 594,
+        "selective_accuracy": 0.8872
+      },
+      {
+        "threshold": 0.85,
+        "coverage": 0.4219,
+        "auto_count": 443,
+        "selective_accuracy": 0.912
+      },
+      {
+        "threshold": 0.9,
+        "coverage": 0.2714,
+        "auto_count": 285,
+        "selective_accuracy": 0.9053
+      }
+    ],
+    "candidates_summary": {
+      "M1_weighted_blend": {
+        "n": 1050,
+        "macro_f1": 0.7571,
+        "accuracy": 0.7533,
+        "per_class_f1": {
+          "no": 0.7887,
+          "intrinsic": 0.7035,
+          "extrinsic": 0.7789
+        },
+        "ece": 0.0298,
+        "confusion_matrix": [
+          [
+            252,
+            76,
+            9
+          ],
+          [
+            36,
+            280,
+            51
+          ],
+          [
+            14,
+            73,
+            259
+          ]
+        ]
+      },
+      "M2_logreg": {
+        "n": 1050,
+        "macro_f1": 0.8005,
+        "accuracy": 0.799,
+        "per_class_f1": {
+          "no": 0.8326,
+          "intrinsic": 0.766,
+          "extrinsic": 0.803
+        },
+        "ece": 0.0374,
+        "confusion_matrix": [
+          [
+            281,
+            48,
+            8
+          ],
+          [
+            33,
+            293,
+            41
+          ],
+          [
+            24,
+            57,
+            265
+          ]
+        ]
+      },
+      "M3_lightgbm": {
+        "n": 1050,
+        "macro_f1": 0.8031,
+        "accuracy": 0.8019,
+        "per_class_f1": {
+          "no": 0.8399,
+          "intrinsic": 0.7698,
+          "extrinsic": 0.7994
+        },
+        "ece": 0.0292,
+        "confusion_matrix": [
+          [
+            286,
+            41,
+            10
+          ],
+          [
+            34,
+            291,
+            42
+          ],
+          [
+            24,
+            57,
+            265
+          ]
+        ]
+      },
+      "M4_blend_M1_M3": {
+        "n": 1050,
+        "macro_f1": 0.7996,
+        "accuracy": 0.7981,
+        "per_class_f1": {
+          "no": 0.839,
+          "intrinsic": 0.7609,
+          "extrinsic": 0.7988
+        },
+        "ece": 0.0279,
+        "confusion_matrix": [
+          [
+            284,
+            43,
+            10
+          ],
+          [
+            35,
+            288,
+            44
+          ],
+          [
+            21,
+            59,
+            266
+          ]
+        ]
+      }
+    },
+    "dev_calibrated_metrics": {
+      "n": 1050,
+      "macro_f1": 0.8031,
+      "accuracy": 0.8019,
+      "per_class_f1": {
+        "no": 0.8399,
+        "intrinsic": 0.7698,
+        "extrinsic": 0.7994
+      },
+      "ece": 0.031,
+      "confusion_matrix": [
+        [
+          286,
+          41,
+          10
+        ],
+        [
+          34,
+          291,
+          42
+        ],
+        [
+          24,
+          57,
+          265
+        ]
+      ]
+    }
+  },
+  "p1_test": {
+    "backbone_a": {
+      "n": 1050,
+      "macro_f1": 0.7029,
+      "accuracy": 0.6981,
+      "per_class_f1": {
+        "no": 0.7244,
+        "intrinsic": 0.6447,
+        "extrinsic": 0.7397
+      },
+      "ece": 0.0481,
+      "confusion_matrix": [
+        [
+          226,
+          100,
+          10
+        ],
+        [
+          46,
+          264,
+          57
+        ],
+        [
+          16,
+          88,
+          243
+        ]
+      ]
+    },
+    "backbone_b": {
+      "n": 1050,
+      "macro_f1": 0.7675,
+      "accuracy": 0.7648,
+      "per_class_f1": {
+        "no": 0.8056,
+        "intrinsic": 0.7231,
+        "extrinsic": 0.7738
+      },
+      "ece": 0.0726,
+      "confusion_matrix": [
+        [
+          261,
+          67,
+          8
+        ],
+        [
+          28,
+          282,
+          57
+        ],
+        [
+          23,
+          64,
+          260
+        ]
+      ]
+    },
+    "v2_stacking": {
+      "n": 1050,
+      "macro_f1": 0.8012,
+      "accuracy": 0.8,
+      "per_class_f1": {
+        "no": 0.8487,
+        "intrinsic": 0.769,
+        "extrinsic": 0.7858
+      },
+      "ece": 0.0379,
+      "confusion_matrix": [
+        [
+          286,
+          36,
+          14
+        ],
+        [
+          29,
+          288,
+          50
+        ],
+        [
+          23,
+          58,
+          266
+        ]
+      ]
+    }
+  },
+  "business_stress_test": {
+    "backbone_a": {
+      "n": 48,
+      "macro_f1": 0.9193,
+      "accuracy": 0.9167,
+      "per_class_f1": {
+        "no": 0.8889,
+        "intrinsic": 0.9091,
+        "extrinsic": 0.96
+      },
+      "ece": 0.1291,
+      "confusion_matrix": [
+        [
+          12,
+          0,
+          0
+        ],
+        [
+          3,
+          20,
+          1
+        ],
+        [
+          0,
+          0,
+          12
+        ]
+      ]
+    },
+    "backbone_b": {
+      "n": 48,
+      "macro_f1": 0.9583,
+      "accuracy": 0.9583,
+      "per_class_f1": {
+        "no": 0.9565,
+        "intrinsic": 0.9583,
+        "extrinsic": 0.96
+      },
+      "ece": 0.0905,
+      "confusion_matrix": [
+        [
+          11,
+          1,
+          0
+        ],
+        [
+          0,
+          23,
+          1
+        ],
+        [
+          0,
+          0,
+          12
+        ]
+      ]
+    },
+    "v2_stacking": {
+      "n": 48,
+      "macro_f1": 1.0,
+      "accuracy": 1.0,
+      "per_class_f1": {
+        "no": 1.0,
+        "intrinsic": 1.0,
+        "extrinsic": 1.0
+      },
+      "ece": 0.0826,
+      "confusion_matrix": [
+        [
+          12,
+          0,
+          0
+        ],
+        [
+          0,
+          24,
+          0
+        ],
+        [
+          0,
+          0,
+          12
+        ]
+      ]
+    }
+  },
+  "latency": {
+    "fast_commercial_cuda_ms": 47.91,
+    "max_accuracy_cuda_est_ms": 244.34,
+    "fast_commercial_cpu_ms": 6490.2,
+    "max_accuracy_cpu_est_ms": 33100.02
+  },
+  "rq4_external_vietps": {
+    "generated_at": "2026-12-27T19:24:43.416352+00:00",
+    "status": "completed",
+    "protocol": "RQ4_zero_tuning_binary_mapping (no -> NON-HALLUCINATION; intrinsic+extrinsic -> HALLUCINATION)",
+    "dataset": "data/external_vietps/postgenerate_gpt.csv",
+    "n_total_dataset": 7434,
+    "device_used": "cuda",
+    "stratified_subset_used": true,
+    "subset_size_b1_b2": 1000,
+    "subset_seed": 42,
+    "models": {
+      "b0_tfidf_svm": {
+        "model_id": "b0_tfidf_svm",
+        "n_evaluated": 7434,
+        "binary_macro_f1": 0.6693,
+        "hallucination_f1": 0.721,
+        "hallucination_precision": 0.6352,
+        "hallucination_recall": 0.8337,
+        "accuracy": 0.6774,
+        "confusion_matrix_2x2": [
+          [
+            1937,
+            1780
+          ],
+          [
+            618,
+            3099
+          ]
+        ],
+        "labels_order": [
+          "NON-HALLUCINATION",
+          "HALLUCINATION"
+        ],
+        "avg_latency_ms": 2.64,
+        "total_eval_sec": 19.61
+      },
+      "b1_xlmr": {
+        "model_id": "b1_xlmr",
+        "n_evaluated": 1000,
+        "binary_macro_f1": 0.4326,
+        "hallucination_f1": 0.6874,
+        "hallucination_precision": 0.5248,
+        "hallucination_recall": 0.996,
+        "accuracy": 0.547,
+        "confusion_matrix_2x2": [
+          [
+            49,
+            451
+          ],
+          [
+            2,
+            498
+          ]
+        ],
+        "labels_order": [
+          "NON-HALLUCINATION",
+          "HALLUCINATION"
+        ],
+        "avg_latency_ms": 42.73,
+        "total_eval_sec": 42.73
+      },
+      "b2_evidence": {
+        "model_id": "b2_evidence",
+        "n_evaluated": 1000,
+        "binary_macro_f1": 0.6071,
+        "hallucination_f1": 0.7399,
+        "hallucination_precision": 0.5907,
+        "hallucination_recall": 0.99,
+        "accuracy": 0.652,
+        "confusion_matrix_2x2": [
+          [
+            157,
+            343
+          ],
+          [
+            5,
+            495
+          ]
+        ],
+        "labels_order": [
+          "NON-HALLUCINATION",
+          "HALLUCINATION"
+        ],
+        "avg_latency_ms": 77.42,
+        "total_eval_sec": 77.42
+      }
+    }
+  },
+  "top_10_errors_p1_test": [
+    {
+      "id": "a90a8149-3e2b-49b7-9495-39ec6b7863c2",
+      "true_label": "intrinsic",
+      "pred_label": "no",
+      "confidence": 0.9839,
+      "context_snippet": "Từ thời Trung Cổ, Pháp đã là một nước có đóng góp lớn cho thành tựu khoa học và kỹ thuật. Khoảng đầu thế kỷ XI, Giáo hoàng Sylvestre II vốn là người Pháp đã giới thiệu lại bàn tính",
+      "response_snippet": "Giáo hoàng Sylvestre II, người Pháp, đã giới thiệu chữ số Ả Rập đến miền Bắc và miền Tây của châu Âu vào đầu thế kỷ XI."
+    },
+    {
+      "id": "60cc93e3-f70f-4daf-9f7e-94d2a99319e5",
+      "true_label": "intrinsic",
+      "pred_label": "no",
+      "confidence": 0.9791,
+      "context_snippet": "Tuy nhiên, Việt Nam là địa điểm thuận lợi cho những đầu dây tội phạm trong và ngoài nước lộng hành để lợi dụng cho mục đích cá nhân, đặc biệt là các đầu dây mại dâm, ma túy. Việt N",
+      "response_snippet": "Hội nghị quốc tế phòng, chống ma túy, khu vực nhóm công tác Viễn Đông (IDEC FEWG) được Việt Nam chủ trì với sự hợp tác của 19 nước lân cận."
+    },
+    {
+      "id": "32633384-418f-4738-b570-da44dbd004f5",
+      "true_label": "intrinsic",
+      "pred_label": "extrinsic",
+      "confidence": 0.9607,
+      "context_snippet": "Người Ai Cập cổ đại được biết đến với nhiều thành tựu và phát minh trong lịch sử, bao gồm cả việc xây dựng các kim tự tháp khổng lồ, phẫu thuật cổ đại, khoa học toán học, và vận tả",
+      "response_snippet": "Người đứng đầu trong triều đại Ai Cập, nổi tiếng với việc xây dựng kim tự tháp trên sao Hoả, sẽ sinh sống tại cung điện Pharaon. Đặc biệt, trong cung điện này có một khu vườn nổi t"
+    },
+    {
+      "id": "cfa639d1-15ab-44b8-929a-beeea595b7d9",
+      "true_label": "intrinsic",
+      "pred_label": "no",
+      "confidence": 0.9601,
+      "context_snippet": "Bạc Liêu có bờ biển dài 56 km. Biển Bạc Liêu có nhiều loài tôm, cá, ốc, sò huyết,... Hàng năm, sản lượng khai thác đạt gần 100 nghìn tấn cá, tôm. Trong đó, sản lượng tôm gần 10 ngh",
+      "response_snippet": "Bờ biển thấp ở Bạc Liêu rất thích hợp để phát triển nghề làm muối, trồng trọt hoặc nuôi tôm, cá, góp phần quan trọng vào phát triển kinh tế biển của tỉnh."
+    },
+    {
+      "id": "513bc9ad-a3d7-4407-a95d-c48b35fadfd2",
+      "true_label": "extrinsic",
+      "pred_label": "intrinsic",
+      "confidence": 0.9543,
+      "context_snippet": "Một phần lớn các chức năng có thể chạy với tốc độ 1000s được phát triển và phân phối từ giữa 1990 đến nay có mục đính chính là giáo dục tại nhà cho trẻ nhỏ. Sau đó các chức năng nà",
+      "response_snippet": "Mục đích chính của việc phát triển và phân phối các chức năng trong hệ máy Plato IV là để giải trí thuần túy, không có bất kỳ liên quan nào đến giáo dục, đặc biệt không hướng vào g"
+    },
+    {
+      "id": "c4f5edd2-47fb-430e-8b91-e93d1012669e",
+      "true_label": "intrinsic",
+      "pred_label": "no",
+      "confidence": 0.9515,
+      "context_snippet": "Pháp luật của Pháp được chia thành hai khu vực chính: Luật tư và luật công. Luật công gồm có luật hành chính và luật hiến pháp. Tuy nhiên, trong khái niệm thực tiễn, pháp luật Pháp",
+      "response_snippet": "Luật công ở Pháp bao gồm luật hành chính và luật hiến pháp."
+    },
+    {
+      "id": "06e82b27-d1a7-4a94-b60e-843d6851f68e",
+      "true_label": "extrinsic",
+      "pred_label": "intrinsic",
+      "confidence": 0.9499,
+      "context_snippet": "Giáo dục đại học, hệ thống phát thanh truyền hình quốc gia và ngành công nghiệp điện ảnh ở Roma cũng góp phần quan trọng trong nền kinh tế: Roma còn là trung tâm của ngành công ngh",
+      "response_snippet": "Khu kinh doanh chính Roma nổi tiếng với các bãi biển tuyệt đẹp và các công viên giải trí, nhưng không có trụ sở công ty hay cơ quan chính phủ nào được đặt tại đó, chỉ có các khu ng"
+    },
+    {
+      "id": "19109e52-ac78-4106-8028-1446dbf2c16d",
+      "true_label": "extrinsic",
+      "pred_label": "no",
+      "confidence": 0.9439,
+      "context_snippet": "Cộng hòa Nam Ossetia là sự pha trộn của những thị trấn và làng mạc nơi sinh sống của người Gruzia và người Ossetia. Thành phố thủ đô Tskhinvali với đa số dân là người Ossetia cùng ",
+      "response_snippet": "Không, thành phố thủ đô Tskhinvali ở Cộng hòa Nam Ossetia do chính phủ ly khai quản lý và có đa số dân là người Ossetia."
+    },
+    {
+      "id": "6b76833d-8556-4f39-9400-426b79c0fa79",
+      "true_label": "extrinsic",
+      "pred_label": "no",
+      "confidence": 0.9415,
+      "context_snippet": "Tôi không biết tôi có thể biểu lộ rõ ràng bằng tiếng nói của anh chị em không... bằng tiếng Ý của chúng ta không\" (lại một tràng pháo tay dài nữa của dân chúng). Mối thiện cảm giữa",
+      "response_snippet": "Mối thiện cảm giữa Vị Giáo hoàng mới và dân chúng ngày càng gia tăng, thể hiện qua những tràng pháo tay dài từ dân chúng."
+    },
+    {
+      "id": "9d6e7e72-134f-4aea-b368-6ebfafc9daa6",
+      "true_label": "extrinsic",
+      "pred_label": "intrinsic",
+      "confidence": 0.9375,
+      "context_snippet": "Một thời gian dài hòa bình giữa Parthia và La Mã diễn ra sau đó, chỉ duy nhất có cuộc xâm lược của dân Alan vào vùng lãnh thổ phía đông Parthia khoảng năm 72 SCN được đề cập bởi cá",
+      "response_snippet": "Quân đội Parthia nổi tiếng với việc triển khai các bộ binh nặng và sử dụng máy bắn đá trong trận chiến, thay vì dựa vào cung tên và kị binh như các nhà sử học thường ghi nhận."
+    }
+  ]
+}

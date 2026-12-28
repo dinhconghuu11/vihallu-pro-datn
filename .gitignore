@@ -52,7 +52,29 @@ data/app.db-*
 
 # Intermediate Hugging Face Trainer checkpoints (keep outputs/models/*/best & final artifacts)
 outputs/**/checkpoint-*
-outputs/models_v2/
+optimizer.pt
+scheduler.pt
+rng_state.pth
+
+# V2 Commercial models: ignore all intermediate folds/caches/logs, keep ONLY 2 best folds + meta + reports
+outputs/models_v2/*
+!outputs/models_v2/meta_v2_bundle.joblib
+!outputs/models_v2/v2_commercial_report.md
+!outputs/models_v2/v2_commercial_metrics.json
+!outputs/models_v2/v2_fast_vs_max.json
+!outputs/models_v2/external_vietps_n1000.json
+!outputs/models_v2/backbone_a_mdeberta/
+outputs/models_v2/backbone_a_mdeberta/*
+!outputs/models_v2/backbone_a_mdeberta/oof_summary.json
+!outputs/models_v2/backbone_a_mdeberta/fold_1/
+outputs/models_v2/backbone_a_mdeberta/fold_1/*
+!outputs/models_v2/backbone_a_mdeberta/fold_1/best/
+!outputs/models_v2/backbone_b_xlmr_nli/
+outputs/models_v2/backbone_b_xlmr_nli/*
+!outputs/models_v2/backbone_b_xlmr_nli/oof_summary.json
+!outputs/models_v2/backbone_b_xlmr_nli/fold_0/
+outputs/models_v2/backbone_b_xlmr_nli/fold_0/*
+!outputs/models_v2/backbone_b_xlmr_nli/fold_0/best/
 
 # Node.js / Portal / TypeScript SDK build artifacts
 node_modules/

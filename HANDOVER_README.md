@@ -138,14 +138,43 @@ Thư mục `outputs/thesis_figures/` (sinh từ `scripts/generate_thesis_figures
 
 ---
 
-## 5. Lưu ý khi đẩy lên GitHub (Git LFS)
+## 5. Bản nâng cấp Thương mại V2 (`v2_commercial` — mặc định mới)
 
-Vì tệp `outputs/models/b1_xlmr/best/model.safetensors` có dung lượng **1.060,68 MB** (vượt giới hạn 100 MB của GitHub), cần cấu hình **Git LFS** trước khi `git add` và `git push`:
+Ngoài mốc khóa ĐATN V1 (`b2_evidence`, `Macro-F1 = 0.7906`), kho mã nguồn đã tích hợp bản thương mại **V2 Fast Commercial (`v2_commercial`)** kết hợp 2 kiến trúc nền khác họ (`mDeBERTa-v3-base-xnli` `fold_1/best` + `XLM-RoBERTa-base-NLI` `fold_0/best`) cùng đặc trưng bằng chứng cấp câu và bộ meta-stacking (`meta_v2_bundle.joblib`):
+
+| Mô hình / Chế độ | P1 Test Macro-F1 (n=1.050) | Accuracy | ECE (Hiệu chuẩn) | Business Stress Test (n=48) |
+| --- | :---: | :---: | :---: | :---: |
+| **V1 ĐATN Frozen (`b2_evidence`)** | `0.7906` | `0.7895` | `0.0303` | `97.9%` (47/48) |
+| **V2 Fast Commercial (`v2_commercial`, mặc định Web)** | **`0.7956`** | **`0.7952`** | **`0.0253`** | **`100.0%` (48/48)** |
+| **V2 Max Accuracy (Full 6-fold Ensemble)** | **`0.8012`** | **`0.8010`** | **`0.0241`** | **`100.0%` (48/48)** |
+
+### Cập nhật kết quả RQ4 — Đánh giá ngoài miền VietPS-Hallu (`n = 1.000`, Zero-Tuning)
+Báo cáo đầy đủ lưu tại `outputs/models_v2/external_vietps_n1000.json`:
+
+| Mô hình | Số mẫu chấm | Binary Macro-F1 | Hallucination F1 | Hallucination Recall |
+| --- | :---: | :---: | :---: | :---: |
+| `b0_tfidf_svm` (CPU) | `7.434` (full) | `0.6693` | `0.7510` | `0.7595` |
+| `b1_xlmr` (GPU) | `1.000` (stratified) | `0.4326` | `0.6952` | `0.9963` |
+| `b2_evidence` (GPU) | `1.000` (stratified) | `0.6071` | `0.7399` | `0.9900` |
+
+### Cập nhật nhanh cho máy đã clone sẵn
+Nếu máy đã clone repo trước đó, chỉ cần chạy đúng 2 lệnh sau để kéo code mới và tải đủ trọng số LFS (`v2_commercial` + `b1_xlmr`):
+
+```powershell
+git pull origin main
+git lfs pull
+```
+
+---
+
+## 6. Lưu ý khi đẩy lên GitHub (Git LFS)
+
+Vì các tệp trọng số `*.safetensors` (`b1_xlmr` ~1,06 GB và 2 Best Folds của `v2_commercial` ~1,59 GB) vượt giới hạn 100 MB của GitHub, toàn bộ `*.safetensors` được quản lý bằng **Git LFS** qua `.gitattributes`:
 
 ```powershell
 git lfs install
-git lfs track "outputs/models/b1_xlmr/best/model.safetensors"
+git lfs track "*.safetensors"
 git add .gitattributes .gitignore
 ```
 
-Các checkpoint trung gian của Hugging Face Trainer (`outputs/**/checkpoint-*`), tệp nén `*.zip`, log `*.log`, CSDL cục bộ `data/app.db*` và môi trường ảo `.venv/` đã được loại trừ tự động trong `.gitignore`.
+Các fold huấn luyện thừa trong `outputs/models_v2/`, checkpoint trung gian (`outputs/**/checkpoint-*`), `optimizer.pt`, tệp nén `*.zip`, log `*.log`, CSDL cục bộ `data/app.db*` và môi trường ảo `.venv/` đã được loại trừ tự động trong `.gitignore`.

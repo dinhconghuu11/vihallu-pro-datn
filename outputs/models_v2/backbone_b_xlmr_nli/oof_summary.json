@@ -1,0 +1,249 @@
+{
+  "tag": "backbone_b_xlmr_nli",
+  "model_name": "symanto/xlm-roberta-base-snli-mnli-anli-xnli",
+  "n_splits": 3,
+  "max_length": 512,
+  "oof_metrics": {
+    "n": 5782,
+    "macro_f1": 0.7689,
+    "accuracy": 0.7679,
+    "per_class_f1": {
+      "no": 0.7664,
+      "intrinsic": 0.7259,
+      "extrinsic": 0.8144
+    },
+    "ece": 0.078,
+    "confusion_matrix": [
+      [
+        1206,
+        306,
+        60
+      ],
+      [
+        285,
+        1586,
+        284
+      ],
+      [
+        84,
+        323,
+        1648
+      ]
+    ]
+  },
+  "dev_ensemble_metrics": {
+    "n": 1050,
+    "macro_f1": 0.7655,
+    "accuracy": 0.7629,
+    "per_class_f1": {
+      "no": 0.8073,
+      "intrinsic": 0.716,
+      "extrinsic": 0.7731
+    },
+    "ece": 0.0795,
+    "confusion_matrix": [
+      [
+        266,
+        61,
+        10
+      ],
+      [
+        36,
+        276,
+        55
+      ],
+      [
+        20,
+        67,
+        259
+      ]
+    ]
+  },
+  "best_fold_idx": 0,
+  "best_fold_dir": "outputs/models_v2/backbone_b_xlmr_nli/fold_0/best",
+  "folds": [
+    {
+      "fold": 0,
+      "train_minutes": 26.16,
+      "val": {
+        "n": 1927,
+        "macro_f1": 0.7674,
+        "accuracy": 0.7675,
+        "per_class_f1": {
+          "no": 0.755,
+          "intrinsic": 0.7232,
+          "extrinsic": 0.8241
+        },
+        "ece": 0.083,
+        "confusion_matrix": [
+          [
+            399,
+            100,
+            25
+          ],
+          [
+            109,
+            520,
+            89
+          ],
+          [
+            25,
+            100,
+            560
+          ]
+        ]
+      },
+      "dev": {
+        "n": 1050,
+        "macro_f1": 0.765,
+        "accuracy": 0.7629,
+        "per_class_f1": {
+          "no": 0.8042,
+          "intrinsic": 0.7192,
+          "extrinsic": 0.7717
+        },
+        "ece": 0.093,
+        "confusion_matrix": [
+          [
+            265,
+            58,
+            14
+          ],
+          [
+            36,
+            274,
+            57
+          ],
+          [
+            21,
+            63,
+            262
+          ]
+        ]
+      },
+      "best_dir": "C:\\DATN CGIANG\\outputs\\models_v2\\backbone_b_xlmr_nli\\fold_0\\best"
+    },
+    {
+      "fold": 1,
+      "train_minutes": 27.62,
+      "val": {
+        "n": 1927,
+        "macro_f1": 0.7743,
+        "accuracy": 0.7732,
+        "per_class_f1": {
+          "no": 0.7729,
+          "intrinsic": 0.7314,
+          "extrinsic": 0.8186
+        },
+        "ece": 0.0764,
+        "confusion_matrix": [
+          [
+            400,
+            101,
+            23
+          ],
+          [
+            90,
+            535,
+            94
+          ],
+          [
+            21,
+            108,
+            555
+          ]
+        ]
+      },
+      "dev": {
+        "n": 1050,
+        "macro_f1": 0.7374,
+        "accuracy": 0.7343,
+        "per_class_f1": {
+          "no": 0.77,
+          "intrinsic": 0.6838,
+          "extrinsic": 0.7584
+        },
+        "ece": 0.0977,
+        "confusion_matrix": [
+          [
+            246,
+            79,
+            12
+          ],
+          [
+            35,
+            266,
+            66
+          ],
+          [
+            21,
+            66,
+            259
+          ]
+        ]
+      },
+      "best_dir": "C:\\DATN CGIANG\\outputs\\models_v2\\backbone_b_xlmr_nli\\fold_1\\best"
+    },
+    {
+      "fold": 2,
+      "train_minutes": 24.78,
+      "val": {
+        "n": 1928,
+        "macro_f1": 0.7649,
+        "accuracy": 0.763,
+        "per_class_f1": {
+          "no": 0.7716,
+          "intrinsic": 0.7229,
+          "extrinsic": 0.8003
+        },
+        "ece": 0.078,
+        "confusion_matrix": [
+          [
+            407,
+            105,
+            12
+          ],
+          [
+            86,
+            531,
+            101
+          ],
+          [
+            38,
+            115,
+            533
+          ]
+        ]
+      },
+      "dev": {
+        "n": 1050,
+        "macro_f1": 0.7606,
+        "accuracy": 0.7581,
+        "per_class_f1": {
+          "no": 0.8048,
+          "intrinsic": 0.7091,
+          "extrinsic": 0.7678
+        },
+        "ece": 0.0737,
+        "confusion_matrix": [
+          [
+            270,
+            57,
+            10
+          ],
+          [
+            44,
+            273,
+            50
+          ],
+          [
+            20,
+            73,
+            253
+          ]
+        ]
+      },
+      "best_dir": "C:\\DATN CGIANG\\outputs\\models_v2\\backbone_b_xlmr_nli\\fold_2\\best"
+    }
+  ]
+}
